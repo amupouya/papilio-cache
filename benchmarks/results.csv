@@ -1,0 +1,13 @@
+scenario,workload,papilio_p50_ms,comparison_p50_ms,papilio_p95_ms,comparison_p95_ms,papilio_loads,comparison_loads
+single,Single hit,0.100,0.110,0.123,0.150,,
+single,Single miss,0.308,0.428,0.405,0.513,,
+burst,32 hits,3.195,3.862,3.814,4.215,,
+burst,32 misses · same key,18.454,19.872,20.013,21.174,,
+burst,32 misses · distinct keys,18.724,20.611,27.497,26.436,,
+grouped,32 hits,0.415,3.237,0.573,3.639,0,0
+grouped,16 hits · 16 misses,1.106,7.016,1.515,8.348,1,16
+grouped,32 misses,1.692,10.637,2.071,12.613,1,32
+commands,Read keys,0.353,2.672,0.556,3.222,,
+commands,Write with TTL,1.109,3.384,1.456,3.940,,
+commands,Insert if absent,1.111,3.552,1.448,4.331,,
+commands,Delete keys,0.171,2.509,0.270,2.805,,

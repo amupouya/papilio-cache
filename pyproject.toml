@@ -36,6 +36,8 @@ dishka = ["dishka>=1.8,<2"]
 [dependency-groups]
 test = ["pytest>=9,<10"]
 build = ["build>=1.2,<2", "twine>=6,<8"]
+bench = ["py-cachify==3.3.0"]
+plot = ["matplotlib>=3.10,<4"]
 dev = [
     { include-group = "test" },
     { include-group = "build" },
@@ -48,7 +50,7 @@ dev = [
 packages = ["papilio_cache"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["assets", "docs", "tests", "scripts", "papilio_cache", "pyproject.toml", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "README.md", "README.fa.md"]
+only-include = ["assets", "benchmarks", "docs", "tests", "scripts", "papilio_cache", "pyproject.toml", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "README.md", "README.fa.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
