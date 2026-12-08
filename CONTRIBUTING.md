@@ -23,6 +23,13 @@ resource ownership, actual cache hits and misses, value compatibility and
 real service behavior. Scope unit tests to observable decisions rather than
 private implementation details.
 
+## Benchmark
+
+Use an isolated Redis server with no application traffic. The
+[benchmark directory](benchmarks/README.md) contains run commands,
+recorded measurements, and the chart generator. Keep new results
+alongside the workload and environment that produced them.
+
 ## Publishing
 
 The first release uses a [PyPI pending publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
