@@ -1,16 +1,16 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg">
-    <img src="assets/banner-light.svg" alt="Papilio Cache — typed memory, Redis, and layered caching" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/amupouya/papilio-cache/main/assets/banner-dark.svg">
+    <img src="https://raw.githubusercontent.com/amupouya/papilio-cache/main/assets/banner-light.svg" alt="Papilio Cache — typed memory, Redis, and layered caching" width="100%">
   </picture>
   <h1>Papilio Cache</h1>
   <p>
-    <a href="CHANGELOG.md"><img alt="Development version 0.1.0.dev0" src="https://img.shields.io/badge/version-0.1.0.dev0-087F93"></a>
+    <a href="https://pypi.org/project/papilio-cache/"><img alt="PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
     <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="CI on main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
-    <a href="docs/README.md"><img alt="Python 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
-    <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md"><img alt="Python 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
   </p>
-  <p><a href="#quickstart">Quickstart</a> · <a href="docs/README.md">Documentation</a> · <a href="benchmarks/README.md">Benchmarks</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.fa.md">فارسی</a></p>
+  <p><a href="#quickstart">Quickstart</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md">Documentation</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md">Benchmarks</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/README.fa.md">فارسی</a></p>
 </div>
 
 Cache in memory, share entries across workers with Redis, or combine both.
@@ -20,18 +20,17 @@ The base package does not depend on Redis or a web framework.
 
 | Need | Use |
 | --- | --- |
-| Cache results in one process | [Memory cache and memoization](docs/memory-cache.md) |
-| Share entries across workers | [Redis and Redis Cluster](docs/redis-cache.md) |
-| Use a fast local tier over shared storage | [Layered cache](docs/layered-cache.md) |
-| Cache results inside feature modules | [Cache decorators with Papilio Redis](docs/papilio-redis.md) |
+| Cache results in one process | [Memory cache and memoization](https://github.com/amupouya/papilio-cache/blob/main/docs/memory-cache.md) |
+| Share entries across workers | [Redis and Redis Cluster](https://github.com/amupouya/papilio-cache/blob/main/docs/redis-cache.md) |
+| Use a fast local tier over shared storage | [Layered cache](https://github.com/amupouya/papilio-cache/blob/main/docs/layered-cache.md) |
+| Cache results inside feature modules | [Cache decorators with Papilio Redis](https://github.com/amupouya/papilio-cache/blob/main/docs/papilio-redis.md) |
 
 ## Quickstart
 
-For this development preview, install the memory extra from the checkout.
-After publication the equivalent command is `python -m pip install 'papilio-cache[memory]'`.
+Install the memory extra from PyPI. No Redis server is needed for this example.
 
 ```sh
-python -m pip install '.[memory]'
+python -m pip install 'papilio-cache[memory]'
 ```
 
 Save the following as `example.py` and run `python example.py`. It prints `42`.
@@ -46,24 +45,24 @@ cache.set("answer", 42)
 print(cache.get("answer"))
 ```
 
-For async services, the [modular Redis quickstart](docs/papilio-redis.md)
+For async services, the [modular Redis quickstart](https://github.com/amupouya/papilio-cache/blob/main/docs/papilio-redis.md)
 shows one-time startup setup, a cached read, and invalidation after a write.
-Use [the Redis API](docs/redis-cache.md) for typed values and bulk commands.
+Use [the Redis API](https://github.com/amupouya/papilio-cache/blob/main/docs/redis-cache.md) for typed values and bulk commands.
 
 ## Performance
 
 On local Redis, the single-key miss had **28% lower median latency** than
 py-cachify 3.3.0. In the 32-key lookup with 16 misses, the grouped API made
-one loader call instead of 16. The [benchmark report](benchmarks/README.md)
+one loader call instead of 16. The [benchmark report](https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md)
 has the charts, raw measurements, and reproduction commands.
 
 ## Project
 
-Powered by [Papilio Redis](https://github.com/amupouya/papilio-redis),
+Powered by [Papilio Redis](https://pypi.org/project/papilio-redis/),
 [cachetools](https://github.com/tkem/cachetools), and
 [async-lru](https://github.com/aio-libs/async-lru).
-See [Contributing](CONTRIBUTING.md) to run tests or make a change.
+See [Contributing](https://github.com/amupouya/papilio-cache/blob/main/CONTRIBUTING.md) to run tests or make a change.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/amupouya/papilio-cache/blob/main/LICENSE)

@@ -1,9 +1,7 @@
 # Papilio Cache documentation
 
-Start with [the library quickstart](../README.md#quickstart). For this
-development preview, install an extra from the checkout, for example
-`python -m pip install '.[redis-json]'`. The guides show the equivalent
-package-name commands for after publication.
+Start with [the library quickstart](../README.md#quickstart). Each guide
+shows which extra to install from PyPI, how to use it, and what to expect.
 
 | What you want to do | Guide |
 | --- | --- |
