@@ -1,0 +1,163 @@
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from datetime import timedelta
+from typing import Generic, Protocol, TypeVar, overload
+
+from .._internal._decorators import DEFAULT, TTL, AsyncDecorators, AsyncStore
+from .._internal._missing import MISSING, Missing
+from ..invalidation import LocalInvalidator
+from ._local import LocalTier
+
+D = TypeVar("D")
+T = TypeVar("T")
+
+
+class _SharedStore(AsyncStore[T], Protocol[T]):
+    async def get(self, key: str) -> T | Missing: ...
+    async def add(self, key: str, value: T, *, ttl: TTL) -> bool: ...
+
+
+class LayeredCache(AsyncDecorators[T], Generic[T]):
+    """Keep local copies of values from an application-owned shared cache."""
+
+    def __init__(
+        self,
+        shared: _SharedStore[T],
+        /,
+        *,
+        max_entries: int,
+        local_ttl: timedelta,
+    ) -> None:
+        self._shared = shared
+        self._local = LocalTier[T](max_entries, local_ttl)
+        self._listener: LocalInvalidator | None = None
+
+    def invalidator(self, *, namespace: str) -> LocalInvalidator:
+        """Enable subscription-aware local caching and return its event handler."""
+        if self._listener is not None:
+            raise RuntimeError("An invalidator is already bound to this cache.")
+        listener = LocalInvalidator(self._local, namespace=namespace)
+        self._local.clear()
+        self._listener = listener
+        return listener
+
+    @overload
+    async def get(self, key: str) -> T | Missing: ...
+
+    @overload
+    async def get(self, key: str, default: D) -> T | D: ...
+
+    async def get(self, key: str, default: D | Missing = MISSING) -> T | D | Missing:
+        """Read a local hit or fetch the value from the shared cache."""
+        if not self._local_ready():
+            value = await self._shared.get(key)
+            return default if value is MISSING else value
+
+        local = self._local
+        cached = local.cache.get(key)
+        if cached is not MISSING:
+            return cached
+        version = local.version
+        value = await self._shared.get(key)
+        if value is MISSING:
+            return default
+        if local.version == version:
+            local.cache.set(key, value)
+        return value
+
+    @overload
+    async def get_many(self, keys: Sequence[str]) -> list[T | Missing]: ...
+
+    @overload
+    async def get_many(self, keys: Sequence[str], default: D) -> list[T | D]: ...
+
+    async def get_many(
+        self, keys: Sequence[str], default: D | Missing = MISSING
+    ) -> Sequence[T | D | Missing]:
+        """Fetch unique local misses together and return values in request order."""
+        if not keys:
+            return []
+        if not self._local_ready():
+            values = await self._shared.get_many(keys)
+            return [default if value is MISSING else value for value in values]
+
+        local = self._local
+        unique = tuple(dict.fromkeys(keys))
+        hits = dict(zip(unique, local.cache.get_many(unique)))
+        misses = [key for key, value in hits.items() if value is MISSING]
+        if misses:
+            version = local.version
+            fetched = await self._shared.get_many(misses)
+            found = {
+                key: value
+                for key, value in zip(misses, fetched)
+                if value is not MISSING
+            }
+            if found and local.version == version:
+                local.cache.set_many(found)
+            hits.update(found)
+        return [default if (value := hits[key]) is MISSING else value for key in keys]
+
+    async def remember(
+        self, key: str, load: Callable[[], Awaitable[T]], *, ttl: TTL = DEFAULT
+    ) -> T:
+        """Use the shared cache's loader on a local miss."""
+        if not self._local_ready():
+            return await self._shared.remember(key, load, ttl=ttl)
+
+        local = self._local
+        cached = local.cache.get(key)
+        if cached is not MISSING:
+            return cached
+        version = local.version
+        value = await self._shared.remember(key, load, ttl=ttl)
+        if local.version == version:
+            local.cache.set(key, value)
+        return value
+
+    async def set(self, key: str, value: T, *, ttl: TTL = DEFAULT) -> None:
+        """Replace the shared entry and discard its local copy."""
+        try:
+            await self._shared.set(key, value, ttl=ttl)
+        finally:
+            self._local.delete(key)
+
+    async def set_many(self, values: Mapping[str, T], *, ttl: TTL = DEFAULT) -> None:
+        """Write a shared batch and discard its local copies."""
+        keys = tuple(values)
+        try:
+            await self._shared.set_many(values, ttl=ttl)
+        finally:
+            self._local.delete_many(keys)
+
+    async def add(self, key: str, value: T, *, ttl: TTL = DEFAULT) -> bool:
+        """Conditionally insert a shared entry and discard its local copy."""
+        try:
+            return await self._shared.add(key, value, ttl=ttl)
+        finally:
+            self._local.delete(key)
+
+    async def add_many(self, values: Mapping[str, T], *, ttl: TTL = DEFAULT) -> int:
+        """Conditionally insert a shared batch and discard its local copies."""
+        keys = tuple(values)
+        try:
+            return await self._shared.add_many(values, ttl=ttl)
+        finally:
+            self._local.delete_many(keys)
+
+    async def delete(self, key: str) -> bool:
+        """Remove the shared entry and discard its local copy."""
+        try:
+            return await self._shared.delete(key)
+        finally:
+            self._local.delete(key)
+
+    async def delete_many(self, keys: Sequence[str]) -> int:
+        """Remove shared entries and discard their local copies."""
+        names = tuple(keys)
+        try:
+            return await self._shared.delete_many(names)
+        finally:
+            self._local.delete_many(names)
+
+    def _local_ready(self) -> bool:
+        return self._listener is None or self._listener.ready

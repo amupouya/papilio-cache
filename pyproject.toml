@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling>=1.32,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "papilio-cache"
+version = "0.1.0.dev0"
+description = "Typed memory, Redis, and layered caching for Python applications"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/amupouya/papilio-cache"
+Documentation = "https://github.com/amupouya/papilio-cache/tree/main/docs"
+Issues = "https://github.com/amupouya/papilio-cache/issues"
+Releases = "https://github.com/amupouya/papilio-cache/releases"
+
+[project.optional-dependencies]
+memory = ["async-lru>=2.4,<3", "cachetools>=8,<9"]
+redis = ["redis>=8.2,<9"]
+redis-json = ["papilio-cache[redis]", "orjson>=3.11,<4", "pydantic>=2.11,<3"]
+layered = ["papilio-cache[memory,redis]"]
+dishka = ["dishka>=1.8,<2"]
+
+[dependency-groups]
+test = ["pytest>=9,<10"]
+build = ["build>=1.2,<2", "twine>=6,<8"]
+interop = ["papilio-redis>=0.1.0,<0.2"]
+dev = [
+    { include-group = "test" },
+    { include-group = "build" },
+    { include-group = "interop" },
+    "pyright>=1.1.390,<2",
+    "ruff>=0.15,<1",
+    "types-cachetools>=7,<8",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["papilio_cache"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["assets", "docs", "tests", "scripts", "papilio_cache", "pyproject.toml", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "README.md", "README.fa.md"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+
+[tool.pyright]
+include = ["papilio_cache", "tests"]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
