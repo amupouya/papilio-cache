@@ -1,3 +1,5 @@
+"""Apply cache invalidations received from an application-owned transport."""
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
@@ -46,3 +48,6 @@ class LocalInvalidator:
         if event.namespace != self._namespace:
             return 0
         return self._cache.delete_many(event.keys)
+
+
+__all__ = ["Invalidation", "LocalInvalidator"]

@@ -5,7 +5,7 @@ from .._internal._decorators import DEFAULT, TTL, AsyncDecorators
 from .._internal._missing import MISSING, Missing
 
 if TYPE_CHECKING:
-    from ._redis import RedisCache
+    from ._cache import RedisCache
 
 T = TypeVar("T")
 D = TypeVar("D")

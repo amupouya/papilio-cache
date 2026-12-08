@@ -1,14 +1,37 @@
+"""A bounded local cache backed by a shared async Redis cache."""
+
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import timedelta
 from typing import Generic, Protocol, TypeVar, overload
 
-from .._internal._decorators import DEFAULT, TTL, AsyncDecorators, AsyncStore
-from .._internal._missing import MISSING, Missing
-from ..invalidation import LocalInvalidator
-from ._local import LocalTier
+from ._internal._decorators import DEFAULT, TTL, AsyncDecorators, AsyncStore
+from ._internal._missing import MISSING, Missing
+from ._internal._ttl import positive_ttl
+from .invalidation import LocalInvalidator
+from .memory import MemoryCache
 
 D = TypeVar("D")
 T = TypeVar("T")
+
+
+class _LocalTier(Generic[T]):
+    def __init__(self, max_entries: int, ttl: timedelta) -> None:
+        self.cache = MemoryCache[T](max_entries, ttl=positive_ttl(ttl))
+        self.version = 0
+
+    def delete(self, key: str) -> None:
+        self.version += 1
+        self.cache.delete(key)
+
+    def delete_many(self, keys: Sequence[str]) -> int:
+        if not keys:
+            return 0
+        self.version += 1
+        return self.cache.delete_many(keys)
+
+    def clear(self) -> None:
+        self.version += 1
+        self.cache.clear()
 
 
 class _SharedStore(AsyncStore[T], Protocol[T]):
@@ -28,7 +51,7 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
         local_ttl: timedelta,
     ) -> None:
         self._shared = shared
-        self._local = LocalTier[T](max_entries, local_ttl)
+        self._local = _LocalTier[T](max_entries, local_ttl)
         self._listener: LocalInvalidator | None = None
 
     def invalidator(self, *, namespace: str) -> LocalInvalidator:
@@ -161,3 +184,6 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
 
     def _local_ready(self) -> bool:
         return self._listener is None or self._listener.ready
+
+
+__all__ = ["MISSING", "LayeredCache", "Missing"]

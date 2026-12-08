@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from redis.asyncio import RedisCluster
 
-from ._redis import RedisCache
+from ._cache import RedisCache
 
 
 class ClusterCache(RedisCache):
