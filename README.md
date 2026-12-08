@@ -1,8 +1,5 @@
 <div align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" width="720" alt="Papilio Cache — Memory · Redis · Layered">
-  </picture>
+  <h1>Papilio Cache</h1>
   <p>Typed memory, Redis, and layered caching for Python applications.</p>
   <p>
     <a href="CHANGELOG.md"><img alt="Development version 0.1.0.dev0" src="https://img.shields.io/badge/version-0.1.0.dev0-087F93"></a>
@@ -12,8 +9,6 @@
   </p>
   <p><a href="docs/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="README.fa.md">فارسی</a></p>
 </div>
-
-# Papilio Cache
 
 Choose local memory, a shared Redis cache, or both. Cache policy and typed
 values stay with the feature using them. Your application owns shared

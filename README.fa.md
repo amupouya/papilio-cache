@@ -1,13 +1,8 @@
 <div align="center" dir="rtl">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo-light.svg" width="720" alt="Papilio Cache">
-  </picture>
+  <h1>Papilio Cache</h1>
   <p>کش تایپ‌دار حافظه‌ای، Redis و چندلایه برای برنامه‌های پایتون</p>
   <p><a href="docs/README.md">مستندات</a> · <a href="CHANGELOG.md">تغییرات</a> · <a href="README.md">English</a></p>
 </div>
-
-# Papilio Cache
 
 کش محلی برای یک پردازه، کش Redis برای چند worker، یا کش چندلایه برای
 ترکیب هر دو. اتصال Redis با برنامه است و بستهٔ پایه به Redis یا فریمورک
