@@ -7,7 +7,7 @@ from shutil import which
 from socket import create_connection, socket
 from subprocess import STDOUT, Popen, TimeoutExpired
 from subprocess import run as run_command
-from time import sleep
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -45,6 +45,25 @@ def _wait_until_listening(port: int, log_path: Path) -> None:
         except OSError:
             sleep(0.025)
     pytest.fail(log_path.read_text(encoding="utf-8"))
+
+
+def _wait_for_slots(cli: str, ports: list[int]) -> None:
+    pending = set(ports)
+    deadline = monotonic() + 8
+    while pending and monotonic() < deadline:
+        for port in tuple(pending):
+            probe = run_command(
+                [cli, "-h", "127.0.0.1", "-p", str(port), "CLUSTER", "INFO"],
+                capture_output=True,
+                text=True,
+                timeout=1,
+            )
+            status = probe.stdout.splitlines()
+            if "cluster_state:ok" in status and "cluster_slots_ok:16384" in status:
+                pending.remove(port)
+        if pending:
+            sleep(0.05)
+    assert not pending, f"Redis Cluster slots did not become ready on {sorted(pending)}"
 
 
 @pytest.fixture(scope="module")
@@ -98,6 +117,7 @@ def cluster_port(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
             timeout=25,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+        _wait_for_slots(cli, ports[:3])
         yield ports[0]
 
 
