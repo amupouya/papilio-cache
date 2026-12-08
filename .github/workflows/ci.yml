@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified tag to PyPI and GitHub Releases
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build and verify distributions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Check style and types
+        run: |
+          python -m pip install --upgrade 'pip>=25.1'
+          python -m pip install --group dev '.[dishka,layered,redis-json]'
+          python -m ruff check .
+          python -m ruff format --check .
+          python -m pyright --pythonpath "$(command -v python)"
+      - name: Build the wheel and source distribution
+        run: |
+          python -m build
+          python -m twine check --strict dist/*
+      - name: Verify release notes from the source distribution
+        if: github.ref_type == 'tag'
+        run: bash scripts/release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.ref_type == 'tag'
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+
+  installed-package:
+    name: Installed wheel on Python ${{ matrix.python-version }}
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: ${{ runner.temp }}/dist
+      - name: Verify the installed wheel outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          wheels=(dist/*.whl)
+          python -m pip install "${wheels[0]}" 'pytest>=9,<10'
+          python -m pip check
+          python -I -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests/packaging/test_installed_package.py"
+      - name: Install Redis binaries for live cluster tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y redis-server redis-tools
+      - name: Verify the optional caches against Redis and Redis Cluster
+        working-directory: ${{ runner.temp }}
+        run: |
+          wheels=(dist/*.whl)
+          python -m pip install "${wheels[0]}[redis]"
+          python -m pip check
+          python -I -m pytest --import-mode=importlib \
+            "$GITHUB_WORKSPACE/tests/integration/redis/test_redis.py" \
+            "$GITHUB_WORKSPACE/tests/integration/redis/test_cluster.py"
+          python -m pip install "${wheels[0]}[layered,redis-json]"
+          python -m pip check
+          python -I -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests/integration/redis/test_redis.py"
+      - name: Verify the installed cache with Papilio Redis
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --upgrade 'pip>=25.1'
+          python -m pip install --group "$GITHUB_WORKSPACE/pyproject.toml:interop"
+          python -m pip check
+          python -I -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests/integration/redis" -k papilio_redis
+      - name: Verify the optional memory cache
+        working-directory: ${{ runner.temp }}
+        run: |
+          wheels=(dist/*.whl)
+          python -m pip install "${wheels[0]}[memory]"
+          python -m pip check
+          python -I -m pytest --import-mode=importlib \
+            "$GITHUB_WORKSPACE/tests/unit/test_memory.py" \
+            "$GITHUB_WORKSPACE/tests/unit/test_memoize.py" \
+            "$GITHUB_WORKSPACE/tests/unit/test_decorators.py"
+          python -m pip install "${wheels[0]}[dishka]"
+          python -m pip check
+          python -I -m pytest --import-mode=importlib "$GITHUB_WORKSPACE/tests/integration/test_provider.py"
+
+  publish-package:
+    name: Publish to PyPI
+    if: github.event_name == 'workflow_dispatch' && github.ref_type == 'tag' && inputs.publish
+    needs: [package, installed-package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/papilio-cache/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  github-release:
+    name: Create GitHub release
+    needs: publish-package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: distributions
+          path: dist/
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: release-notes
+      - name: Publish release notes and distributions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          flags=()
+          if [[ "$version" =~ (a|b|rc|\.dev)[0-9]+ ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${flags[@]}"
