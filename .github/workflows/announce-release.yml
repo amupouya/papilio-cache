@@ -1,0 +1,30 @@
+name: Announce a published release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing public GitHub release tag (for example v0.1.0)
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  announce:
+    if: github.ref == 'refs/heads/main'
+    name: Announce the release on Telegram
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: papilio-release-${{ inputs.tag }}
+      cancel-in-progress: false
+    steps:
+      - uses: amupouya/papilio-relay@3032d55048f596b84ecb762ae69e8b38ba94309a
+        with:
+          release-tag: ${{ inputs.tag }}
+          bot-token: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          channel: ${{ vars.TELEGRAM_CHANNEL }}
+          projects: ${{ vars.PAPILIO_RELAY_PROJECTS }}
