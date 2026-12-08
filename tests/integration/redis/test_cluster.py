@@ -1,4 +1,4 @@
-from asyncio import run
+from asyncio import gather, run
 from collections.abc import Iterator
 from contextlib import ExitStack
 from datetime import timedelta
@@ -12,9 +12,9 @@ from uuid import uuid4
 
 import pytest
 
-pytest.importorskip("redis")
+pytest.importorskip("papilio_redis")
 
-from redis.asyncio import RedisCluster  # noqa: E402
+from papilio_redis import ClusterClient  # noqa: E402
 
 from papilio_cache.redis import MISSING, RedisCache  # noqa: E402
 
@@ -124,12 +124,21 @@ def cluster_port(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
 def test_cluster_cache_batches_across_primaries(cluster_port: int) -> None:
     async def use_cache() -> None:
         namespace = uuid4().hex
-        async with RedisCluster(host="127.0.0.1", port=cluster_port) as client:
+        url = f"redis://127.0.0.1:{cluster_port}"
+        async with (
+            ClusterClient.from_url(url) as client,
+            ClusterClient.from_url(url) as second_client,
+        ):
+            assert await client.ping()
+            assert await second_client.ping()
             cache = RedisCache.from_cluster(client, namespace=namespace)
+            peer = RedisCache(second_client, namespace=namespace)
             keys_by_node: dict[str, str] = {}
             for index in range(100):
                 key = str(index)
-                node = client.get_node_from_key(f"{len(namespace)}:{namespace}:{key}")
+                node = client.native.get_node_from_key(
+                    f"{len(namespace)}:{namespace}:{key}"
+                )
                 assert node is not None
                 keys_by_node.setdefault(node.name, key)
             assert len(keys_by_node) == 3
@@ -143,16 +152,19 @@ def test_cluster_cache_batches_across_primaries(cluster_port: int) -> None:
                 MISSING,
                 b"old",
             ]
-            assert (
-                await cache.add_many(
-                    {second: b"replacement", third: b"new"}, ttl=timedelta(seconds=30)
-                )
-                == 1
+            ttl = timedelta(seconds=30)
+            added = await gather(
+                cache.add_many({second: b"replacement", third: b"new"}, ttl=ttl),
+                peer.add_many({second: b"other replacement", third: b"other"}, ttl=ttl),
             )
+            assert sum(added) == 1
             assert await cache.get(second) == b"old"
-            assert await cache.get(third) == b"new"
+            winner = b"new" if added[0] == 1 else b"other"
+            assert await cache.get(third) == winner
             assert (
-                0 < await client.pttl(f"{len(namespace)}:{namespace}:{third}") <= 30_000
+                0
+                < await client.native.pttl(f"{len(namespace)}:{namespace}:{third}")
+                <= 30_000
             )
             await cache.set_many(
                 {first: b"left", second: b"right"}, ttl=timedelta(seconds=30)
@@ -166,13 +178,10 @@ def test_cluster_cache_batches_across_primaries(cluster_port: int) -> None:
 
 
 def test_papilio_redis_cluster_keeps_cross_slot_batch_order(cluster_port: int) -> None:
-    pytest.importorskip("papilio_redis")
-    from papilio_redis import ClusterClient
-
     async def use_cache() -> None:
         url = f"redis://127.0.0.1:{cluster_port}"
         async with ClusterClient.from_url(url) as client:
-            cache = RedisCache.from_cluster(client.native, namespace=uuid4().hex)
+            cache = RedisCache(client, namespace=uuid4().hex)
             await cache.set_many({"{a}": b"left", "{b}": b"right"})
             assert await cache.get_many(["{b}", "{a}", "{b}"]) == [
                 b"right",

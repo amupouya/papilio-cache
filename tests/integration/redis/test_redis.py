@@ -1,21 +1,16 @@
 from asyncio import Event, create_task, gather, run, sleep, timeout
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from datetime import timedelta
-from os import environ
 from pathlib import Path
-from shutil import which
-from socket import AF_UNIX, SOCK_STREAM, socket
-from subprocess import STDOUT, Popen, TimeoutExpired
-from time import monotonic
-from time import sleep as wait
 from typing import assert_type
 from urllib.parse import quote
 from uuid import uuid4
 
 import pytest
 
-pytest.importorskip("redis")
+pytest.importorskip("papilio_redis")
 
+from papilio_redis import Client  # noqa: E402
 from redis.asyncio import Redis  # noqa: E402
 from redis.asyncio.retry import Retry  # noqa: E402
 from redis.backoff import NoBackoff  # noqa: E402
@@ -24,64 +19,8 @@ from redis.exceptions import ConnectionError  # noqa: E402
 from papilio_cache.redis import MISSING, Missing, RedisCache  # noqa: E402
 
 
-@pytest.fixture(scope="module")
-def redis_client(
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[Callable[[], Redis]]:
-    configured_port = environ.get("PAPILIO_TEST_REDIS_PORT")
-    if configured_port is not None:
-        port = int(configured_port)
-        yield lambda: Redis(host="127.0.0.1", port=port)
-        return
-
-    executable = which("redis-server")
-    if executable is None:
-        pytest.skip("Install redis-server or set PAPILIO_TEST_REDIS_PORT.")
-
-    directory = tmp_path_factory.mktemp("papilio-redis")
-    address = str(directory / "redis.sock")
-    log_path = directory / "redis.log"
-    command = [
-        executable,
-        "--port",
-        "0",
-        "--unixsocket",
-        address,
-        "--save",
-        "",
-        "--appendonly",
-        "no",
-        "--dir",
-        str(directory),
-    ]
-    with (
-        log_path.open("wb") as log,
-        Popen(command, stdout=log, stderr=STDOUT) as server,
-    ):
-        try:
-            deadline = monotonic() + 5.0
-            while server.poll() is None and monotonic() < deadline:
-                try:
-                    with socket(AF_UNIX, SOCK_STREAM) as probe:
-                        probe.connect(address)
-                except OSError:
-                    wait(0.01)
-                else:
-                    break
-            else:
-                pytest.fail(log_path.read_text(encoding="utf-8"))
-            yield lambda: Redis(unix_socket_path=address)
-        finally:
-            if server.poll() is None:
-                server.terminate()
-                try:
-                    server.wait(timeout=5)
-                except TimeoutExpired:
-                    server.kill()
-
-
 def test_live_redis_atomic_add_and_namespace_isolation(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
     async def use_cache() -> None:
         namespace = uuid4().hex
@@ -113,7 +52,7 @@ def test_live_redis_atomic_add_and_namespace_isolation(
 
 
 def test_live_redis_default_ttl_and_overrides(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
     async def use_cache() -> None:
         namespace = uuid4().hex
@@ -128,7 +67,7 @@ def test_live_redis_default_ttl_and_overrides(
             assert await cache.add("expiring", b"new")
             await cache.set("expiring", b"persistent", ttl=None)
             key = f"{len(namespace)}:{namespace}:expiring"
-            assert await client.pttl(key) == -1
+            assert await client.native.pttl(key) == -1
 
             with pytest.raises(ValueError, match="TTL"):
                 await cache.add("expiring", b"invalid", ttl=timedelta(0))
@@ -146,7 +85,8 @@ def test_redis_surfaces_connection_errors(tmp_path: Path) -> None:
     async def use_cache() -> None:
         retry = Retry(NoBackoff(), 0)
         path = str(tmp_path / "offline")
-        async with Redis(unix_socket_path=path, retry=retry) as client:
+        url = f"unix://{quote(path, safe='/')}"
+        async with Client.from_url(url, retry=retry) as client:
             cache = RedisCache(client, namespace="test")
             with pytest.raises(ConnectionError):
                 await cache.get("key")
@@ -156,13 +96,14 @@ def test_redis_surfaces_connection_errors(tmp_path: Path) -> None:
 
 def test_binary_configuration_and_namespace_are_validated_at_setup() -> None:
     with pytest.raises(ValueError, match="decode_responses=False"):
-        RedisCache(Redis(decode_responses=True), namespace="test")
+        text_client = Client.from_url("redis://localhost", decode_responses=True)
+        RedisCache(text_client, namespace="test")  # pyright: ignore[reportArgumentType]
     with pytest.raises(ValueError, match="namespace"):
-        RedisCache(Redis(), namespace="")
+        RedisCache(Client.from_url("redis://localhost"), namespace="")
 
 
 def test_live_redis_batch_order_expiry_and_delete(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
     async def use_cache() -> None:
         namespace = uuid4().hex
@@ -187,9 +128,9 @@ def test_live_redis_batch_order_expiry_and_delete(
                 b"data",
             ]
             key = f"{len(namespace)}:{namespace}:empty"
-            assert 0 < await right.pttl(key) <= 3_000
+            assert 0 < await right.native.pttl(key) <= 3_000
             await cache.set_many({"empty": b""}, ttl=None)
-            assert await right.pttl(key) == -1
+            assert await right.native.pttl(key) == -1
 
             assert await peer.delete_many(["empty", "empty", "unknown"]) == 1
             assert await peer.get_many(["empty", "second"]) == [MISSING, b"data"]
@@ -202,7 +143,7 @@ def test_live_redis_batch_order_expiry_and_delete(
 
 
 def test_live_redis_single_and_batch_decorators(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
     async def use_cache() -> None:
         namespace = uuid4().hex
@@ -249,12 +190,35 @@ def test_live_redis_single_and_batch_decorators(
     run(use_cache())
 
 
-def test_live_redis_json_codec(redis_client: Callable[[], Redis]) -> None:
+def test_concurrent_batches_insert_each_missing_key_only_once(
+    redis_client: Callable[[], Client[bytes]],
+) -> None:
+    async def use_cache() -> None:
+        namespace = uuid4().hex
+        async with redis_client() as left, redis_client() as right:
+            first = RedisCache(left, namespace=namespace)
+            second = RedisCache(right, namespace=namespace)
+            keys = [str(index) for index in range(32)]
+            await first.set(keys[0], b"existing")
+            added = await gather(
+                first.add_many(dict.fromkeys(keys, b"left")),
+                second.add_many(dict.fromkeys(keys, b"right")),
+            )
+            values = await first.get_many(keys)
+            assert values[0] == b"existing"
+            assert values.count(b"left") == added[0]
+            assert values.count(b"right") == added[1]
+            assert sum(added) == len(keys) - 1
+
+    run(use_cache())
+
+
+def test_live_redis_json_codec(redis_client: Callable[[], Client[bytes]]) -> None:
     pytest.importorskip("orjson")
     pytest.importorskip("pydantic")
     from pydantic import BaseModel, ValidationError
 
-    from papilio_cache.redis.json import JsonCodec
+    from papilio_cache.redis import JsonCodec
 
     class Price(BaseModel):
         amount: int
@@ -277,7 +241,7 @@ def test_live_redis_json_codec(redis_client: Callable[[], Redis]) -> None:
 
 
 def test_layered_cache_reads_and_invalidates_local_copies(
-    redis_client: Callable[[], Redis], monkeypatch: pytest.MonkeyPatch
+    redis_client: Callable[[], Client[bytes]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("cachetools")
     pytest.importorskip("async_lru")
@@ -346,7 +310,7 @@ def test_layered_cache_reads_and_invalidates_local_copies(
 
 
 def test_layered_cache_discards_local_copies_after_write_errors(
-    redis_client: Callable[[], Redis], monkeypatch: pytest.MonkeyPatch
+    redis_client: Callable[[], Client[bytes]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("cachetools")
     pytest.importorskip("async_lru")
@@ -374,7 +338,7 @@ def test_layered_cache_discards_local_copies_after_write_errors(
 
 
 def test_layered_cache_reuses_typed_decorators_and_expires_local_copies(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
     pytest.importorskip("cachetools")
     pytest.importorskip("async_lru")
@@ -422,29 +386,20 @@ def test_layered_cache_reuses_typed_decorators_and_expires_local_copies(
 
 
 def test_papilio_redis_client_reads_existing_cache_keys(
-    redis_client: Callable[[], Redis],
+    redis_client: Callable[[], Client[bytes]],
 ) -> None:
-    pytest.importorskip("papilio_redis")
-    from papilio_redis import Client
-
     async def use_cache() -> None:
-        async with redis_client() as original:
-            connection = original.get_connection_kwargs()
-            path = connection.get("path")
-            if isinstance(path, str):
-                url = f"unix://{quote(path, safe='/')}"
-            else:
-                url = f"redis://127.0.0.1:{connection['port']}"
-            namespace = uuid4().hex
-            old = RedisCache(original, namespace=namespace)
-            await old.set("existing", b"old")
-            async with Client.from_url(url) as client:
-                current = RedisCache(client.native, namespace=namespace)
-                assert await current.get("existing") == b"old"
-                assert await current.get("missing") is MISSING
-                await current.set("existing", b"new")
-                assert await old.get("existing") == b"new"
-                assert await client.ping()
-                await current.delete("existing")
+        namespace = uuid4().hex
+        physical_key = f"{len(namespace)}:{namespace}:existing"
+        async with redis_client() as client:
+            original: Redis = client.native
+            await original.set(physical_key, b"old")
+            current = RedisCache(client, namespace=namespace)
+            assert await current.get("existing") == b"old"
+            assert await current.get("missing") is MISSING
+            await current.set("existing", b"new")
+            assert await original.get(physical_key) == b"new"
+            assert await client.ping()
+            await current.delete("existing")
 
     run(use_cache())

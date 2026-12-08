@@ -4,6 +4,7 @@
 | --- | --- |
 | One process caches values by explicit key | [MemoryCache](memory-cache.md) |
 | Workers share values by explicit key | [RedisCache](redis-cache.md) |
+| Modules cache results without importing the app | [Cache decorators](papilio-redis.md) |
 | Workers keep local copies of shared values | [LayeredCache](layered-cache.md) |
 | One process caches the result of a function call | [Memoize a function](memory-cache.md#memoize-a-function) |
 

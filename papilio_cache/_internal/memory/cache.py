@@ -6,11 +6,11 @@ from typing import Generic, TypeVar, overload
 
 from cachetools import TLRUCache
 
-from .._internal._flight import Flights
-from .._internal._missing import MISSING, Missing
-from .._internal._ttl import DefaultTTL
-from ._decorators import MemoryDecorators
-from ._options import seconds, validate_capacity
+from .._flight import Flights
+from .._missing import MISSING, Missing
+from .._ttl import DefaultTTL
+from .decorators import MemoryDecorators
+from .options import seconds, validate_capacity
 
 T = TypeVar("T")
 D = TypeVar("D")

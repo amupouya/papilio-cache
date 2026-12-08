@@ -16,8 +16,8 @@ from async_lru import alru_cache
 from cachetools import LRUCache, TTLCache, cached
 from cachetools.keys import typedkey
 
-from .._internal._missing import MISSING
-from ._options import seconds, validate_capacity
+from .._missing import MISSING
+from .options import seconds, validate_capacity
 
 P = ParamSpec("P")
 Q = ParamSpec("Q")

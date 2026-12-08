@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from .._internal._ttl import positive_ttl
+from .._ttl import positive_ttl
 
 
 def validate_capacity(max_entries: int) -> None:

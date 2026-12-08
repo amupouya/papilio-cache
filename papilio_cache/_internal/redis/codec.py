@@ -1,11 +1,11 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Generic, Protocol, TypeVar, overload
 
-from .._internal._decorators import DEFAULT, TTL, AsyncDecorators
-from .._internal._missing import MISSING, Missing
+from .._decorators import DEFAULT, TTL, AsyncDecorators
+from .._missing import MISSING, Missing
 
 if TYPE_CHECKING:
-    from ._cache import RedisCache
+    from .cache import RedisCache
 
 T = TypeVar("T")
 D = TypeVar("D")

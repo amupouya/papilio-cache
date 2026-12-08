@@ -2,9 +2,9 @@ from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from functools import wraps
 from typing import Concatenate, ParamSpec, Protocol, TypeVar
 
-from .._internal._batch import Batch
-from .._internal._decorators import DEFAULT, TTL, AsyncDecorators
-from .._internal._missing import Missing
+from .._batch import Batch
+from .._decorators import DEFAULT, TTL, AsyncDecorators
+from .._missing import Missing
 
 P = ParamSpec("P")
 K = TypeVar("K")

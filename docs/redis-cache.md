@@ -11,13 +11,13 @@ client and closes it at shutdown.
 ```python
 from datetime import timedelta
 
-from redis.asyncio import Redis
+from papilio_redis import Client
 
 from papilio_cache.redis import MISSING, RedisCache
 
 
 async def use_cache(url: str) -> None:
-    async with Redis.from_url(url, decode_responses=False) as client:
+    async with Client.from_url(url) as client:
         cache = RedisCache(client, namespace="billing:v1", ttl=timedelta(minutes=5))
         await cache.set("count", b"0")
         count = await cache.get("count")
@@ -73,7 +73,7 @@ python -m pip install 'papilio-cache[redis-json]'
 ```python
 from pydantic import BaseModel
 
-from papilio_cache.redis.json import JsonCodec
+from papilio_cache.redis import JsonCodec
 
 
 class Price(BaseModel):
@@ -95,14 +95,14 @@ Build the cache from an application-owned async cluster client when keys
 are distributed across Redis primaries.
 
 ```python
-from redis.asyncio import RedisCluster
+from papilio_redis import ClusterClient
 
 from papilio_cache.redis import RedisCache
 
 
 async def read_prices(url: str) -> None:
-    async with RedisCluster.from_url(url, decode_responses=False) as client:
-        cache = RedisCache.from_cluster(client, namespace="billing:v1")
+    async with ClusterClient.from_url(url) as client:
+        cache = RedisCache(client, namespace="billing:v1")
         await cache.set_many({"first": b"100", "second": b"200"})
         assert await cache.get_many(["second", "first"]) == [b"200", b"100"]
 ```

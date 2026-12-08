@@ -28,7 +28,7 @@ Releases = "https://github.com/amupouya/papilio-cache/releases"
 
 [project.optional-dependencies]
 memory = ["async-lru>=2.4,<3", "cachetools>=8,<9"]
-redis = ["redis>=8.2,<9"]
+redis = ["papilio-redis>=0.1.0,<0.2"]
 redis-json = ["papilio-cache[redis]", "orjson>=3.11,<4", "pydantic>=2.11,<3"]
 layered = ["papilio-cache[memory,redis]"]
 dishka = ["dishka>=1.8,<2"]
@@ -36,11 +36,9 @@ dishka = ["dishka>=1.8,<2"]
 [dependency-groups]
 test = ["pytest>=9,<10"]
 build = ["build>=1.2,<2", "twine>=6,<8"]
-interop = ["papilio-redis>=0.1.0,<0.2"]
 dev = [
     { include-group = "test" },
     { include-group = "build" },
-    { include-group = "interop" },
     "pyright>=1.1.390,<2",
     "ruff>=0.15,<1",
     "types-cachetools>=7,<8",

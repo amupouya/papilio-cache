@@ -11,14 +11,14 @@ Memory cache.
 ```python
 from datetime import timedelta
 
-from redis.asyncio import Redis
+from papilio_redis import Client
 
 from papilio_cache.layered import LayeredCache
 from papilio_cache.redis import RedisCache
 
 
 async def read_price(url: str) -> bytes | None:
-    async with Redis.from_url(url) as client:
+    async with Client.from_url(url) as client:
         shared = RedisCache(client, namespace="pricing", ttl=timedelta(minutes=5))
         prices = LayeredCache(shared, max_entries=1024, local_ttl=timedelta(seconds=3))
         return await prices.get("price:42", default=None)

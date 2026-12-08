@@ -1,14 +1,14 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import timedelta
-from typing import TypeVar, cast, overload
+from typing import TypeVar, overload
 
-from redis.asyncio import Redis, RedisCluster
+from papilio_redis import Client, ClusterClient
 
-from .._internal._decorators import AsyncDecorators
-from .._internal._flight import Flights
-from .._internal._missing import MISSING, Missing
-from .._internal._ttl import DefaultTTL, positive_ttl
-from ._codec import Codec, TypedRedisCache
+from .._decorators import AsyncDecorators
+from .._flight import Flights
+from .._missing import MISSING, Missing
+from .._ttl import DefaultTTL, positive_ttl
+from .codec import Codec, TypedRedisCache
 
 D = TypeVar("D")
 T = TypeVar("T")
@@ -26,40 +26,37 @@ class RedisCache(AsyncDecorators[bytes]):
     """A shared cache of bytes that borrows an application-owned Redis client."""
 
     def __init__(
-        self, client: Redis, *, namespace: str, ttl: timedelta | None = None
-    ) -> None:
-        if client.connection_pool.connection_kwargs.get("decode_responses"):
-            raise ValueError("RedisCache requires decode_responses=False.")
-        self._setup(client, namespace, ttl, client.mget, client.mset, transaction=True)
-
-    @staticmethod
-    def from_cluster(
-        client: RedisCluster, *, namespace: str, ttl: timedelta | None = None
-    ) -> "RedisCache":
-        """Create a cache using an application-owned async Redis Cluster client."""
-        from ._cluster import ClusterCache
-
-        return ClusterCache(client, namespace=namespace, ttl=ttl)
-
-    def _setup(
         self,
-        client: Redis | RedisCluster,
-        namespace: str,
-        ttl: timedelta | None,
-        mget: Callable[[list[str]], Awaitable[object]],
-        mset: Callable[[dict[str, bytes]], Awaitable[object]],
+        client: Client[bytes] | ClusterClient[bytes],
         *,
-        transaction: bool,
+        namespace: str,
+        ttl: timedelta | None = None,
     ) -> None:
+        if client.decode_responses:
+            raise ValueError("RedisCache requires decode_responses=False.")
         if not namespace:
             raise ValueError("Redis cache namespace must be nonempty.")
         self._client = client
-        self._mget = mget
-        self._mset = mset
-        self._transaction = transaction
+        self._read_batch: Callable[[list[str]], Awaitable[list[bytes | None]]]
+        self._write_batch: Callable[[dict[str, bytes]], Awaitable[bool | list[bool]]]
+        if isinstance(client, ClusterClient):
+            self._read_batch = client.mget_nonatomic
+            self._write_batch = client.mset_nonatomic
+            self._transaction = False
+        else:
+            self._read_batch = client.mget
+            self._write_batch = client.mset
+            self._transaction = True
         self._prefix = f"{len(namespace)}:{namespace}:"
         self._ttl = _milliseconds(ttl)
         self._loads: Flights[bytes] | None = None
+
+    @staticmethod
+    def from_cluster(
+        client: ClusterClient[bytes], *, namespace: str, ttl: timedelta | None = None
+    ) -> "RedisCache":
+        """Create a cache using an application-owned Redis Cluster client."""
+        return RedisCache(client, namespace=namespace, ttl=ttl)
 
     def with_codec(self, codec: Codec[T], /) -> TypedRedisCache[T]:
         """Bind an explicit codec without changing the raw cache."""
@@ -76,7 +73,7 @@ class RedisCache(AsyncDecorators[bytes]):
     ) -> bytes | D | Missing:
         """Return the cached bytes or the default for an absent or expired key."""
         value = await self._client.get(self._prefix + key)
-        return default if value is None else cast(bytes, value)
+        return default if value is None else value
 
     @overload
     async def get_many(self, keys: Sequence[str]) -> list[bytes | Missing]: ...
@@ -91,11 +88,8 @@ class RedisCache(AsyncDecorators[bytes]):
         if not keys:
             return []
         names = [self._prefix + key for key in keys]
-        result = await self._mget(names)
-        return [
-            default if value is None else value
-            for value in cast(list[bytes | None], result)
-        ]
+        result = await self._read_batch(names)
+        return [default if value is None else value for value in result]
 
     async def set(
         self,
@@ -108,7 +102,11 @@ class RedisCache(AsyncDecorators[bytes]):
         duration = self._ttl if ttl is DefaultTTL.TOKEN else _milliseconds(ttl)
         if self._loads is not None:
             self._loads.invalidate(key)
-        await self._client.set(self._prefix + key, value, px=duration)
+        name = self._prefix + key
+        if duration is None:
+            await self._client.set(name, value)
+        else:
+            await self._client.set(name, value, px=duration)
 
     async def set_many(
         self,
@@ -125,7 +123,7 @@ class RedisCache(AsyncDecorators[bytes]):
                 self._loads.invalidate(key)
         if duration is None:
             entries = {self._prefix + key: value for key, value in values.items()}
-            await self._mset(entries)
+            await self._write_batch(entries)
             return
 
         async with self._client.pipeline(transaction=self._transaction) as batch:
@@ -142,8 +140,7 @@ class RedisCache(AsyncDecorators[bytes]):
     ) -> bool:
         """Atomically store bytes if the key is absent or expired."""
         duration = self._ttl if ttl is DefaultTTL.TOKEN else _milliseconds(ttl)
-        stored = await self._client.set(self._prefix + key, value, nx=True, px=duration)
-        return stored is True
+        return await self._insert(self._prefix + key, value, duration)
 
     async def add_many(
         self,
@@ -192,11 +189,15 @@ class RedisCache(AsyncDecorators[bytes]):
         prefix_key = self._prefix + key
 
         async def store(value: bytes) -> bytes:
-            stored = await self._client.set(prefix_key, value, nx=True, px=duration)
-            if stored is True:
+            if await self._insert(prefix_key, value, duration):
                 return value
             return await self.get(key, default=value)
 
         if self._loads is None:
             self._loads = Flights()
         return await self._loads.run(key, load, store)
+
+    async def _insert(self, name: str, value: bytes, ttl: int | None) -> bool:
+        if ttl is None:
+            return await self._client.set(name, value, nx=True) is True
+        return await self._client.set(name, value, nx=True, px=ttl) is True
