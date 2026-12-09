@@ -4,13 +4,23 @@
     <img src="https://raw.githubusercontent.com/amupouya/papilio-cache/main/assets/banner-light.svg" alt="Papilio Cache — typed memory, Redis, and layered caching" width="100%">
   </picture>
   <h1>Papilio Cache</h1>
+  <p>Typed in-memory, Redis, and layered caching for modular Python applications.</p>
   <p>
-    <a href="https://pypi.org/project/papilio-cache/"><img alt="PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
-    <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="CI on main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md"><img alt="Python 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="Repository version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-087F93"></a>
+    <a href="https://pypi.org/project/papilio-cache/"><img alt="Published version on PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
+    <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="CI status on main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
+    <a href="https://t.me/papilio_framework"><img alt="Papilio Telegram channel" src="https://img.shields.io/badge/Telegram-Papilio-26A5E4?logo=telegram&amp;logoColor=white"></a>
+    <a href="https://pypi.org/project/papilio-cache/"><img alt="Python 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
   </p>
-  <p><a href="#quickstart">Quickstart</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md">Documentation</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md">Benchmarks</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/README.fa.md">فارسی</a></p>
+  <p>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md">Documentation</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/releases">Releases</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md">Changelog</a> ·
+    <a href="#quickstart">Quickstart</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md">Benchmarks</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/README.fa.md">فارسی</a>
+  </p>
 </div>
 
 Cache in memory, share entries across workers with Redis, or combine both.

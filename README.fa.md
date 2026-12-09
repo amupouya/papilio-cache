@@ -4,13 +4,23 @@
     <img src="https://raw.githubusercontent.com/amupouya/papilio-cache/main/assets/banner-light.svg" alt="Papilio Cache — کش حافظه‌ای، Redis و چندلایه" width="100%">
   </picture>
   <h1>Papilio Cache</h1>
+  <p>کش تایپ‌دار درون‌حافظه‌ای، Redis و چندلایه برای برنامه‌های ماژولار پایتون</p>
   <p>
-    <a href="https://pypi.org/project/papilio-cache/"><img alt="PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="نسخهٔ مخزن 0.1.0" src="https://img.shields.io/badge/version-0.1.0-087F93"></a>
+    <a href="https://pypi.org/project/papilio-cache/"><img alt="نسخهٔ منتشرشده در PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
     <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="وضعیت CI روی main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md"><img alt="Python 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
+    <a href="https://t.me/papilio_framework"><img alt="کانال تلگرام Papilio" src="https://img.shields.io/badge/Telegram-Papilio-26A5E4?logo=telegram&amp;logoColor=white"></a>
+    <a href="https://pypi.org/project/papilio-cache/"><img alt="پایتون 3.11–3.14" src="https://img.shields.io/badge/Python-3.11%E2%80%933.14-3776AB?logo=python&amp;logoColor=white"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/LICENSE"><img alt="مجوز MIT" src="https://img.shields.io/badge/license-MIT-7C3AED"></a>
   </p>
-  <p><a href="#شروع-سریع">شروع سریع</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md">مستندات</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md">بنچمارک‌ها</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md">تغییرات</a> · <a href="https://github.com/amupouya/papilio-cache/blob/main/README.md">English</a></p>
+  <p>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/docs/README.md">مستندات</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/releases">انتشارها</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md">تغییرات</a> ·
+    <a href="#شروع-سریع">شروع سریع</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/benchmarks/README.md">بنچمارک‌ها</a> ·
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/README.md">English</a>
+  </p>
 </div>
 
 در حافظه کش کنید، با Redis مقادیر را میان workerها به اشتراک بگذارید یا هر دو
