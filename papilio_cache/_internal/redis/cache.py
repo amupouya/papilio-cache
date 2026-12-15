@@ -9,7 +9,8 @@ from .._decorators import AsyncDecorators
 from .._flight import Flights, RequestFlights
 from .._missing import MISSING, Missing
 from .._ttl import DefaultTTL, positive_ttl
-from .codec import Codec, ObjectCodec, TypedRedisCache
+from .codec import Codec, TypedRedisCache
+from .objects import ObjectCodec
 
 D = TypeVar("D")
 T = TypeVar("T")
