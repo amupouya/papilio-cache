@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Generic, Protocol, TypeVar, overload
+from pickle import dumps, loads
+from typing import TYPE_CHECKING, Generic, Protocol, TypeVar, cast, overload
 
 from .._decorators import DEFAULT, TTL, AsyncDecorators
 from .._missing import MISSING, Missing
@@ -9,6 +10,7 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 D = TypeVar("D")
+_OBJECT_PROTOCOL = 5
 
 
 class Codec(Protocol[T]):
@@ -16,6 +18,16 @@ class Codec(Protocol[T]):
 
     def encode(self, value: T, /) -> bytes: ...
     def decode(self, value: bytes, /) -> T: ...
+
+
+class ObjectCodec:
+    """Restore importable Python classes from bytes written by trusted producers."""
+
+    @staticmethod
+    def encode(value: object, /) -> bytes:
+        return dumps(value, _OBJECT_PROTOCOL)
+
+    decode = staticmethod(cast(Callable[[bytes], object], loads))
 
 
 class TypedRedisCache(AsyncDecorators[T], Generic[T]):
