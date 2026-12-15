@@ -21,10 +21,13 @@ class Codec(Protocol[T]):
 class TypedRedisCache(AsyncDecorators[T], Generic[T]):
     """A decoded view of an existing Redis cache."""
 
-    def __init__(self, raw: "RedisCache", codec: Codec[T], /) -> None:
+    def __init__(
+        self, raw: "RedisCache", codec: Codec[T], /, *, return_loaded: bool = False
+    ) -> None:
         self._raw = raw
         self._encode = codec.encode
         self._decode = codec.decode
+        self._return_loaded = return_loaded
 
     @overload
     async def get(self, key: str) -> T | Missing: ...
@@ -74,11 +77,19 @@ class TypedRedisCache(AsyncDecorators[T], Generic[T]):
     async def remember(
         self, key: str, load: Callable[[], Awaitable[T]], *, ttl: TTL = DEFAULT
     ) -> T:
+        original: tuple[bytes, T] | None = None
+
         async def encode() -> bytes:
+            nonlocal original
             value = await load()
-            return self._encode(value)
+            payload = self._encode(value)
+            if self._return_loaded:
+                original = (payload, value)
+            return payload
 
         payload = await self._raw.remember(key, encode, ttl=ttl)
+        if original is not None and payload is original[0]:
+            return original[1]
         return self._decode(payload)
 
     def _encode_many(self, values: Mapping[str, T]) -> dict[str, bytes]:

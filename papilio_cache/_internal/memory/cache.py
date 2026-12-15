@@ -6,7 +6,7 @@ from typing import Generic, TypeVar, overload
 
 from cachetools import TLRUCache
 
-from .._flight import Flights
+from .._flight import Flights, RequestFlights
 from .._missing import MISSING, Missing
 from .._ttl import DefaultTTL
 from .decorators import MemoryDecorators
@@ -29,6 +29,7 @@ class MemoryCache(MemoryDecorators[T], Generic[T]):
         *,
         ttl: timedelta | None = None,
         clock: Callable[[], float] = monotonic,
+        request_scoped: bool = False,
     ) -> None:
         validate_capacity(max_entries)
         duration = seconds(ttl)
@@ -36,7 +37,8 @@ class MemoryCache(MemoryDecorators[T], Generic[T]):
         self._entries: TLRUCache[str, tuple[T, float], float] = TLRUCache(
             max_entries, ttu=_deadline, timer=clock
         )
-        self._loads: Flights[T] | None = None
+        self._loads: Flights[T] | RequestFlights[T] | None = None
+        self._request_scoped = request_scoped
 
     @overload
     def get(self, key: str) -> T | Missing: ...
@@ -172,7 +174,7 @@ class MemoryCache(MemoryDecorators[T], Generic[T]):
             return self._store_loaded(key, value, duration)
 
         if self._loads is None:
-            self._loads = Flights()
+            self._loads = RequestFlights() if self._request_scoped else Flights()
         return await self._loads.run(key, load, store)
 
     def _store_loaded(self, key: str, value: T, duration: float) -> T:

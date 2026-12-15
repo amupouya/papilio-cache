@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Bind one backend per application execution and use async module decorators with
+  automatic typed keys or explicit keys shared by single reads, batches and invalidation.
+- Cache importable Python objects in trusted Redis without registering each class.
+- Run cache fills in the owner's task so request-scoped dependencies keep their lifetime.
+- Share layered invalidation across Redis subscribers and bypass local reads on disconnect.
+
 ## 0.1.0
 
 - Extract memory, Redis and layered caching from Papilio Tools into a standalone package.

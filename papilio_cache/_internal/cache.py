@@ -1,9 +1,23 @@
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import timedelta
 from functools import wraps
-from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast, overload
+from inspect import Parameter, signature
+from typing import (
+    TYPE_CHECKING,
+    ParamSpec,
+    Protocol,
+    TypeVar,
+    cast,
+    overload,
+)
 
-from ._key import key_for
+from ._batch import Batch
+from ._decorators import DEFAULT
+from ._key import KeyValue, automatic_key, encode_key, key_for, receiver_offset
+from ._missing import MISSING, Missing
+from .backend import CacheBackend
 from .redis.json import JsonCodec
 
 if TYPE_CHECKING:
@@ -14,6 +28,19 @@ if TYPE_CHECKING:
 
 P = ParamSpec("P")
 T = TypeVar("T")
+K = TypeVar("K")
+
+
+class _Decorator(Protocol):
+    def __call__(
+        self, function: Callable[P, Awaitable[T]], /
+    ) -> Callable[P, Coroutine[object, object, T]]: ...
+
+
+class _BatchDecorator(Protocol):
+    def __call__(
+        self, function: Callable[P, Awaitable[Mapping[K, T]]], /
+    ) -> Callable[P, Coroutine[object, object, dict[K, T]]]: ...
 
 
 class Cache:
@@ -21,6 +48,18 @@ class Cache:
 
     def __init__(self) -> None:
         self._redis: RedisCache | None = None
+        self._backend: ContextVar[CacheBackend | Missing | None] = ContextVar(
+            "papilio_cache", default=MISSING
+        )
+
+    @contextmanager
+    def bind(self, backend: CacheBackend | None, /) -> Generator[None]:
+        """Select a running backend for this execution. None disables caching."""
+        token = self._backend.set(backend)
+        try:
+            yield
+        finally:
+            self._backend.reset(token)
 
     def setup(
         self, client: "Client[bytes] | ClusterClient[bytes]", *, namespace: str = "app"
@@ -40,88 +79,201 @@ class Cache:
 
     @overload
     def cached(
-        self, *, key: str, ttl: int, model: None = None
-    ) -> Callable[
-        [Callable[P, Coroutine[object, object, T]]],
-        Callable[P, Coroutine[object, object, T]],
-    ]: ...
+        self, function: Callable[P, Awaitable[T]], /
+    ) -> Callable[P, Coroutine[object, object, T]]: ...
 
     @overload
     def cached(
         self,
+        /,
         *,
-        key: str,
-        ttl: int,
-        model: type[T],
-    ) -> Callable[
-        [Callable[P, Coroutine[object, object, T]]],
-        Callable[P, Coroutine[object, object, T]],
-    ]: ...
+        key: str | Callable[..., KeyValue] | None = None,
+        ttl: int | None = None,
+        model: type[object] | None = None,
+    ) -> _Decorator: ...
 
     def cached(
-        self, *, key: str, ttl: int, model: type[T] | None = None
-    ) -> Callable[
-        [Callable[P, Coroutine[object, object, T]]],
-        Callable[P, Coroutine[object, object, T]],
-    ]:
-        """Cache JSON-compatible results, or reconstruct an explicitly given model."""
-        if ttl <= 0:
+        self,
+        function: Callable[..., Awaitable[object]] | None = None,
+        /,
+        *,
+        key: str | Callable[..., KeyValue] | None = None,
+        ttl: int | None = None,
+        model: type[object] | None = None,
+    ) -> Callable[..., Coroutine[object, object, object]] | _Decorator:
+        """Cache an async result by its arguments or a caller-supplied key."""
+        if ttl is not None and ttl <= 0:
             raise ValueError("Cache TTL must be positive.")
-        lifetime = timedelta(seconds=ttl)
-        codec = (
-            JsonCodec(model)
-            if model is not None
-            else cast("Codec[T]", JsonCodec(object))
-        )
+        lifetime = DEFAULT if ttl is None else timedelta(seconds=ttl)
 
         def decorate(
-            function: Callable[P, Coroutine[object, object, T]],
+            load: Callable[P, Awaitable[T]],
         ) -> Callable[P, Coroutine[object, object, T]]:
-            make_key = key_for(key, function)
-            values: TypedRedisCache[T] | None = None
+            template = key_for(key, load) if isinstance(key, str) else None
+            if key is not None and not isinstance(key, str):
+                builder = key
 
-            @wraps(function)
+                def managed_key(*args: P.args, **kwargs: P.kwargs) -> str:
+                    return "key:" + encode_key(builder(*args, **kwargs))
+            elif template is not None:
+
+                def managed_key(*args: P.args, **kwargs: P.kwargs) -> str:
+                    return "key:" + encode_key(template(args, kwargs))
+            else:
+                automatic = automatic_key(load)
+
+                def managed_key(*args: P.args, **kwargs: P.kwargs) -> str:
+                    return automatic(args, kwargs)
+
+            legacy: TypedRedisCache[T] | None = None
+            current = self._backend.get
+
+            @wraps(load)
             async def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
-                nonlocal values
-                if values is None:
-                    values = self._configured().with_codec(codec)
-                name = make_key(args, kwargs)
-                return await values.remember(
-                    name, lambda: function(*args, **kwargs), ttl=lifetime
+                nonlocal legacy
+                backend = current()
+                if backend is MISSING:
+                    raw = self._configured()
+                    if template is None:
+                        raise RuntimeError(
+                            "Bind a backend to use automatic or callable keys."
+                        )
+                    if legacy is None:
+                        codec = cast("Codec[T]", JsonCodec(model or object))
+                        legacy = raw.with_codec(codec)
+                    return await legacy.remember(
+                        template(args, kwargs),
+                        lambda: load(*args, **kwargs),
+                        ttl=lifetime,
+                    )
+                if backend is None:
+                    return await load(*args, **kwargs)
+                name = managed_key(*args, **kwargs)
+                result = await backend.remember(
+                    name, lambda: load(*args, **kwargs), ttl=lifetime
                 )
+                return cast(T, result)
+
+            return wrapped
+
+        return decorate(function) if function is not None else decorate
+
+    def cache_many(
+        self,
+        *,
+        key: Callable[..., KeyValue],
+        ttl: int | None = None,
+    ) -> _BatchDecorator:
+        """Read a batch by explicit item keys and load the unique misses together."""
+        if ttl is not None and ttl <= 0:
+            raise ValueError("Cache TTL must be positive.")
+        lifetime = DEFAULT if ttl is None else timedelta(seconds=ttl)
+
+        def decorate(
+            load: Callable[P, Awaitable[Mapping[K, T]]],
+        ) -> Callable[P, Coroutine[object, object, dict[K, T]]]:
+            public = signature(load)
+            parameters = tuple(public.parameters.values())
+            offset = receiver_offset(load, next(iter(public.parameters), None))
+            if len(parameters) <= offset or parameters[offset].kind not in (
+                Parameter.POSITIONAL_ONLY,
+                Parameter.POSITIONAL_OR_KEYWORD,
+            ):
+                raise TypeError(
+                    "The batch loader needs a positional identifiers parameter."
+                )
+            loader: Callable[..., Awaitable[Mapping[K, T]]] = load
+
+            @wraps(load)
+            async def wrapped(*args: P.args, **kwargs: P.kwargs) -> dict[K, T]:
+                positional: tuple[object, ...] = args
+                keywords: Mapping[str, object] = kwargs
+                if len(positional) <= offset:
+                    bound = public.bind(*args, **kwargs)
+                    bound.apply_defaults()
+                    positional = cast(tuple[object, ...], bound.args)
+                    keywords = cast(Mapping[str, object], bound.kwargs)
+                items = cast(Sequence[K], positional[offset])
+                if not items:
+                    return {}
+                head = positional[:offset]
+                tail = positional[offset + 1 :]
+                unique = tuple(dict.fromkeys(items))
+                backend = self._bound()
+                if backend is None:
+                    loaded = await loader(*head, unique, *tail, **keywords)
+                    return {item: loaded[item] for item in unique if item in loaded}
+                keys = {
+                    item: "key:" + encode_key(key(*head, item, *tail, **keywords))
+                    for item in unique
+                }
+                values = await backend.get_many(tuple(keys.values()))
+                batch = Batch(keys, values)
+                if batch.missing:
+                    loaded = await loader(*head, batch.missing, *tail, **keywords)
+                    writes = batch.fill(loaded)
+                    if writes:
+                        await backend.add_many(writes, ttl=lifetime)
+                return cast("dict[K, T]", batch.result())
 
             return wrapped
 
         return decorate
 
+    async def delete(self, key: KeyValue, /) -> bool:
+        """Delete a caller-supplied key from the backend bound to this execution."""
+        backend = self._bound()
+        return (
+            False if backend is None else await backend.delete("key:" + encode_key(key))
+        )
+
     def invalidate(
-        self, *, key: str
+        self, *, key: str | Callable[P, KeyValue]
     ) -> Callable[
-        [Callable[P, Coroutine[object, object, T]]],
+        [Callable[P, Awaitable[T]]],
         Callable[P, Coroutine[object, object, T]],
     ]:
         """Delete the matching key after the decorated operation succeeds."""
 
         def decorate(
-            function: Callable[P, Coroutine[object, object, T]],
+            function: Callable[P, Awaitable[T]],
         ) -> Callable[P, Coroutine[object, object, T]]:
-            make_key = key_for(key, function)
+            template = key_for(key, function) if isinstance(key, str) else None
 
             @wraps(function)
             async def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
-                redis = self._configured()
-                name = make_key(args, kwargs)
-                result = await function(*args, **kwargs)
-                await redis.delete(name)
+                backend = self._backend.get()
+                if backend is None:
+                    return await function(*args, **kwargs)
+                name = key if isinstance(key, str) else key(*args, **kwargs)
+                if template is not None:
+                    name = template(args, kwargs)
+                if backend is MISSING:
+                    raw = self._configured()
+                    if not isinstance(name, str) or template is None:
+                        raise RuntimeError(
+                            "Bind a backend to invalidate callable keys."
+                        )
+                    result = await function(*args, **kwargs)
+                    await raw.delete(name)
+                else:
+                    result = await function(*args, **kwargs)
+                    await backend.delete("key:" + encode_key(name))
                 return result
 
             return wrapped
 
         return decorate
 
+    def _bound(self) -> CacheBackend | None:
+        backend = self._backend.get()
+        if backend is MISSING:
+            raise RuntimeError("Bind a backend during application execution.")
+        return backend
+
     def _configured(self) -> "RedisCache":
         if self._redis is None:
-            raise RuntimeError("Call cache.setup(client) during application startup.")
+            raise RuntimeError("Bind a backend or call cache.setup(client) at startup.")
         return self._redis
 
 

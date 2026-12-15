@@ -1,5 +1,45 @@
 # Cache
 
+## Use one backend for the application
+
+```python
+from papilio_cache import cache
+from papilio_cache.memory import AsyncMemoryCache
+
+
+@cache.cached
+async def read_name(account_id: int, *, revision: int = 0) -> str:
+    return await load_name(account_id, revision)
+
+
+async def main() -> None:
+    backend = AsyncMemoryCache[object](max_entries=1024)
+    with cache.bind(backend):
+        print(await read_name(42))
+```
+
+Install `papilio-cache[memory]` for this example and bind the backend for each
+application execution. `RedisCache.for_objects(...)` and
+`open_layered_cache(...)` can back the same decorators. Pass `None` to disable
+caching in a scope. The native object format keeps Python types and stored
+state for importable classes. Restrict its Redis namespace to trusted writers.
+Use a new namespace when deploying an incompatible model change.
+
+Automatic keys use the function name and typed arguments, including defaults.
+Use strings, integers, booleans, finite floats, bytes, UUIDs, `None` and tuples
+of these values. The implicit receiver is omitted from method keys. When the
+result depends on state such as a receiver's tenant, include that state in the
+key explicitly. Keep authorization outside the cached read.
+
+Pass `key=build_key` to call your own key builder. Its arguments are those
+passed to the decorated function. To share entries between `cached`,
+`cache_many` and invalidation, use the same explicit key values. Run
+`await cache.delete(key)` after the source transaction commits.
+
+For Papilio DB methods that only open a session to perform the read, put
+`@cache.cached` above `@session`. The cache sees the caller-facing signature
+and opens the session on a miss in the caller's task.
+
 | How values are shared | Use |
 | --- | --- |
 | One process caches values by explicit key | [MemoryCache](memory-cache.md) |

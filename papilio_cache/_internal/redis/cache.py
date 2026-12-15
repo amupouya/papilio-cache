@@ -3,12 +3,14 @@ from datetime import timedelta
 from typing import TypeVar, overload
 
 from papilio_redis import Client, ClusterClient
+from papilio_redis.exceptions import AuthenticationError, ConnectionError, TimeoutError
 
 from .._decorators import AsyncDecorators
-from .._flight import Flights
+from .._flight import Flights, RequestFlights
 from .._missing import MISSING, Missing
 from .._ttl import DefaultTTL, positive_ttl
 from .codec import Codec, TypedRedisCache
+from .objects import ObjectCodec
 
 D = TypeVar("D")
 T = TypeVar("T")
@@ -31,6 +33,8 @@ class RedisCache(AsyncDecorators[bytes]):
         *,
         namespace: str,
         ttl: timedelta | None = None,
+        request_scoped: bool = False,
+        read_through: bool = False,
     ) -> None:
         if client.decode_responses:
             raise ValueError("RedisCache requires decode_responses=False.")
@@ -49,7 +53,9 @@ class RedisCache(AsyncDecorators[bytes]):
             self._transaction = True
         self._prefix = f"{len(namespace)}:{namespace}:"
         self._ttl = _milliseconds(ttl)
-        self._loads: Flights[bytes] | None = None
+        self._loads: Flights[bytes] | RequestFlights[bytes] | None = None
+        self._request_scoped = request_scoped
+        self._read_through = read_through
 
     @staticmethod
     def from_cluster(
@@ -61,6 +67,23 @@ class RedisCache(AsyncDecorators[bytes]):
     def with_codec(self, codec: Codec[T], /) -> TypedRedisCache[T]:
         """Bind an explicit codec without changing the raw cache."""
         return TypedRedisCache(self, codec)
+
+    @staticmethod
+    def for_objects(
+        client: Client[bytes] | ClusterClient[bytes],
+        *,
+        namespace: str,
+        ttl: timedelta | None = None,
+    ) -> TypedRedisCache[object]:
+        """Store Python values in a trusted Redis using a versioned format."""
+        raw = RedisCache(
+            client,
+            namespace=f"objects:v1:{namespace}",
+            ttl=ttl,
+            request_scoped=True,
+            read_through=True,
+        )
+        return TypedRedisCache(raw, ObjectCodec(), return_loaded=True)
 
     @overload
     async def get(self, key: str) -> bytes | Missing: ...
@@ -88,7 +111,12 @@ class RedisCache(AsyncDecorators[bytes]):
         if not keys:
             return []
         names = [self._prefix + key for key in keys]
-        result = await self._read_batch(names)
+        try:
+            result = await self._read_batch(names)
+        except (ConnectionError, TimeoutError) as error:
+            if not self._read_through or isinstance(error, AuthenticationError):
+                raise
+            return [default] * len(keys)
         return [default if value is None else value for value in result]
 
     async def set(
@@ -152,10 +180,15 @@ class RedisCache(AsyncDecorators[bytes]):
         duration = self._ttl if ttl is DefaultTTL.TOKEN else _milliseconds(ttl)
         if not values:
             return 0
-        async with self._client.pipeline(transaction=self._transaction) as batch:
-            for key, value in values.items():
-                batch.set(self._prefix + key, value, nx=True, px=duration)
-            results = await batch.execute()
+        try:
+            async with self._client.pipeline(transaction=self._transaction) as batch:
+                for key, value in values.items():
+                    batch.set(self._prefix + key, value, nx=True, px=duration)
+                results = await batch.execute()
+        except (ConnectionError, TimeoutError) as error:
+            if not self._read_through or isinstance(error, AuthenticationError):
+                raise
+            return 0
         return sum(result is True for result in results)
 
     async def delete(self, key: str) -> bool:
@@ -182,19 +215,29 @@ class RedisCache(AsyncDecorators[bytes]):
         ttl: timedelta | None | DefaultTTL = DefaultTTL.TOKEN,
     ) -> bytes:
         """Share a loader in this instance and avoid overwriting a competing write."""
-        cached = await self.get(key)
+        try:
+            cached = await self.get(key)
+        except (ConnectionError, TimeoutError) as error:
+            if not self._read_through or isinstance(error, AuthenticationError):
+                raise
+            return await load()
         if cached is not MISSING:
             return cached
         duration = self._ttl if ttl is DefaultTTL.TOKEN else _milliseconds(ttl)
         prefix_key = self._prefix + key
 
         async def store(value: bytes) -> bytes:
-            if await self._insert(prefix_key, value, duration):
+            try:
+                if await self._insert(prefix_key, value, duration):
+                    return value
+                return await self.get(key, default=value)
+            except (ConnectionError, TimeoutError) as error:
+                if not self._read_through or isinstance(error, AuthenticationError):
+                    raise
                 return value
-            return await self.get(key, default=value)
 
         if self._loads is None:
-            self._loads = Flights()
+            self._loads = RequestFlights() if self._request_scoped else Flights()
         return await self._loads.run(key, load, store)
 
     async def _insert(self, name: str, value: bytes, ttl: int | None) -> bool:

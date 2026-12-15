@@ -46,6 +46,13 @@ propagate to the caller.
 
 ## Invalidation between workers
 
+Use `open_layered_cache(client, namespace=..., ttl=..., local_ttl=...,
+max_entries=...)` for application-owned Redis connections. It manages one
+subscription per worker, shares invalidation on writes and deletes, and
+provides a backend for `cache.bind()`. Use the same namespace across workers
+and delete the cache key through this backend after committing a source write.
+The subscriber uses a connection from the existing client pool.
+
 At startup call `prices.invalidator(namespace="pricing")` once if the app
 has an invalidation subscriber. The local tier then becomes active after
 the app calls `listener.connected()`. After a source write commits,

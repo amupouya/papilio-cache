@@ -49,10 +49,12 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
         *,
         max_entries: int,
         local_ttl: timedelta,
+        publish_invalidation: Callable[[Sequence[str]], Awaitable[None]] | None = None,
     ) -> None:
         self._shared = shared
         self._local = _LocalTier[T](max_entries, local_ttl)
         self._listener: LocalInvalidator | None = None
+        self._publish_invalidation = publish_invalidation
 
     def invalidator(self, *, namespace: str) -> LocalInvalidator:
         """Enable subscription-aware local caching and return its event handler."""
@@ -143,6 +145,7 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
             await self._shared.set(key, value, ttl=ttl)
         finally:
             self._local.delete(key)
+        await self._publish((key,))
 
     async def set_many(self, values: Mapping[str, T], *, ttl: TTL = DEFAULT) -> None:
         """Write a shared batch and discard its local copies."""
@@ -151,6 +154,7 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
             await self._shared.set_many(values, ttl=ttl)
         finally:
             self._local.delete_many(keys)
+        await self._publish(keys)
 
     async def add(self, key: str, value: T, *, ttl: TTL = DEFAULT) -> bool:
         """Conditionally insert a shared entry and discard its local copy."""
@@ -170,17 +174,25 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
     async def delete(self, key: str) -> bool:
         """Remove the shared entry and discard its local copy."""
         try:
-            return await self._shared.delete(key)
+            removed = await self._shared.delete(key)
         finally:
             self._local.delete(key)
+        await self._publish((key,))
+        return removed
 
     async def delete_many(self, keys: Sequence[str]) -> int:
         """Remove shared entries and discard their local copies."""
         names = tuple(keys)
         try:
-            return await self._shared.delete_many(names)
+            removed = await self._shared.delete_many(names)
         finally:
             self._local.delete_many(names)
+        await self._publish(names)
+        return removed
+
+    async def _publish(self, keys: Sequence[str]) -> None:
+        if self._publish_invalidation is not None and keys:
+            await self._publish_invalidation(keys)
 
     def _local_ready(self) -> bool:
         return self._listener is None or self._listener.ready
