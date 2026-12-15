@@ -16,7 +16,8 @@ T = TypeVar("T")
 
 class _LocalTier(Generic[T]):
     def __init__(self, max_entries: int, ttl: timedelta) -> None:
-        self.cache = MemoryCache[T](max_entries, ttl=positive_ttl(ttl))
+        lifetime = positive_ttl(ttl)
+        self.cache = MemoryCache[T](max_entries, ttl=lifetime)
         self.version = 0
 
     def delete(self, key: str) -> None:
@@ -106,8 +107,11 @@ class LayeredCache(AsyncDecorators[T], Generic[T]):
             return [default if value is MISSING else value for value in values]
 
         local = self._local
-        unique = tuple(dict.fromkeys(keys))
-        hits = dict(zip(unique, local.cache.get_many(unique)))
+        by_key = dict.fromkeys(keys)
+        unique = tuple(by_key)
+        cached = local.cache.get_many(unique)
+        pairs = zip(unique, cached)
+        hits = dict(pairs)
         misses = [key for key, value in hits.items() if value is MISSING]
         if misses:
             version = local.version

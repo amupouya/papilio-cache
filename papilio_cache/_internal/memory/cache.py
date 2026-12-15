@@ -155,7 +155,8 @@ class MemoryCache(MemoryDecorators[T], Generic[T]):
         if cached is not MISSING:
             return cached
         duration = self._duration(ttl)
-        return self._store_loaded(key, load(), duration)
+        loaded = load()
+        return self._store_loaded(key, loaded, duration)
 
     async def remember_async(
         self,

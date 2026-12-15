@@ -90,7 +90,9 @@ class MemoryDecorators(MemoryStore[T], Protocol[T]):
                 keys = {
                     item: key(item, *args, **kwargs) for item in dict.fromkeys(items)
                 }
-                hits = get_many(tuple(keys.values()))
+                values = keys.values()
+                values_tuple = tuple(values)
+                hits = get_many(values_tuple)
                 batch = Batch(keys, hits)
                 if batch.missing:
                     loaded = load(batch.missing, *args, **kwargs)
@@ -112,7 +114,8 @@ class MemoryDecorators(MemoryStore[T], Protocol[T]):
             @wraps(function)
             def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
                 value = function(*args, **kwargs)
-                store(key(*args, **kwargs), value, ttl=ttl)
+                cache_key = key(*args, **kwargs)
+                store(cache_key, value, ttl=ttl)
                 return value
 
             return wrapped
@@ -147,7 +150,8 @@ class MemoryDecorators(MemoryStore[T], Protocol[T]):
             @wraps(function)
             def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
                 result = function(*args, **kwargs)
-                delete(key(*args, **kwargs))
+                cache_key = key(*args, **kwargs)
+                delete(cache_key)
                 return result
 
             return wrapped
@@ -163,7 +167,8 @@ class MemoryDecorators(MemoryStore[T], Protocol[T]):
             @wraps(function)
             def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
                 result = function(*args, **kwargs)
-                delete_many(keys(*args, **kwargs))
+                cache_keys = keys(*args, **kwargs)
+                delete_many(cache_keys)
                 return result
 
             return wrapped

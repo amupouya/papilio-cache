@@ -20,7 +20,8 @@ _MILLISECOND = timedelta(milliseconds=1)
 def _milliseconds(ttl: timedelta | None) -> int | None:
     if ttl is None:
         return None
-    whole, remainder = divmod(positive_ttl(ttl), _MILLISECOND)
+    lifetime = positive_ttl(ttl)
+    whole, remainder = divmod(lifetime, _MILLISECOND)
     return whole + bool(remainder)
 
 
@@ -83,7 +84,8 @@ class RedisCache(AsyncDecorators[bytes]):
             request_scoped=True,
             read_through=True,
         )
-        return TypedRedisCache(raw, ObjectCodec(), return_loaded=True)
+        codec = ObjectCodec()
+        return TypedRedisCache(raw, codec, return_loaded=True)
 
     @overload
     async def get(self, key: str) -> bytes | Missing: ...

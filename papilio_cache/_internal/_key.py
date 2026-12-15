@@ -29,10 +29,14 @@ def _parts(value: object, /) -> str:
         return f"x{cast(bytes, value).hex()};"
     if kind is UUID:
         return f"u{cast(UUID, value).hex}"
-    if kind is float and isfinite(cast(float, value)):
-        return f"f{cast(float, value).hex()};"
+    if kind is float:
+        number = cast(float, value)
+        if isfinite(number):
+            return f"f{number.hex()};"
     if kind is tuple:
-        return "(" + "".join(map(_parts, cast(tuple[object, ...], value))) + ")"
+        items = cast(tuple[object, ...], value)
+        parts = map(_parts, items)
+        return "(" + "".join(parts) + ")"
     raise TypeError(f"Unsupported cache key type {kind.__name__}; pass a key.")
 
 
@@ -51,8 +55,11 @@ def receiver_offset(function: Callable[..., object], first: str | None, /) -> in
 
 def automatic_key(function: Callable[..., object], /) -> Key:
     public = signature(function)
-    parameters = tuple(public.parameters.values())
-    receiver = receiver_offset(function, next(iter(public.parameters), None))
+    members = public.parameters.values()
+    parameters = tuple(members)
+    iterator = iter(public.parameters)
+    first = next(iterator, None)
+    receiver = receiver_offset(function, first)
     positional = all(
         param.kind in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
         for param in parameters
@@ -66,11 +73,13 @@ def automatic_key(function: Callable[..., object], /) -> Key:
         else:
             bound = public.bind(*args, **kwargs)
             bound.apply_defaults()
-            values = tuple(bound.arguments.values())[receiver:]
+            arguments = bound.arguments.values()
+            values = tuple(arguments)[receiver:]
             if variadic_keywords:
                 # The order of **kwargs is visible to the loader.
                 extra = cast(dict[str, object], values[-1])
-                values = (*values[:-1], tuple(extra.items()))
+                extra_items = extra.items()
+                values = (*values[:-1], tuple(extra_items))
         return prefix + encode_key(values)
 
     return render
@@ -101,9 +110,10 @@ def key_for(template: str, function: Callable[..., object]) -> Key:
         return lambda args, kwargs: template
 
     parameters = signature(function).parameters
+    declared = parameters.values()
     positional = {
         parameter.name: index
-        for index, parameter in enumerate(parameters.values())
+        for index, parameter in enumerate(declared)
         if parameter.kind
         in (Parameter.POSITIONAL_ONLY, Parameter.POSITIONAL_OR_KEYWORD)
     }
@@ -120,7 +130,8 @@ def key_for(template: str, function: Callable[..., object]) -> Key:
             or conversion is not None
         ):
             raise ValueError(f"Invalid cache key placeholder {name!r}.")
-        parts.append((literal, _field(parameter, positional.get(name))))
+        position = positional.get(name)
+        parts.append((literal, _field(parameter, position)))
 
     def render(args: tuple[object, ...], kwargs: Mapping[str, object]) -> str:
         return "".join(

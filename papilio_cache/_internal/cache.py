@@ -114,11 +114,13 @@ class Cache:
                 builder = key
 
                 def managed_key(*args: P.args, **kwargs: P.kwargs) -> str:
-                    return "key:" + encode_key(builder(*args, **kwargs))
+                    raw_key = builder(*args, **kwargs)
+                    return "key:" + encode_key(raw_key)
             elif template is not None:
 
                 def managed_key(*args: P.args, **kwargs: P.kwargs) -> str:
-                    return "key:" + encode_key(template(args, kwargs))
+                    raw_key = template(args, kwargs)
+                    return "key:" + encode_key(raw_key)
             else:
                 automatic = automatic_key(load)
 
@@ -139,12 +141,12 @@ class Cache:
                             "Bind a backend to use automatic or callable keys."
                         )
                     if legacy is None:
-                        codec = cast("Codec[T]", JsonCodec(model or object))
+                        json_codec: object = JsonCodec(model or object)
+                        codec = cast("Codec[T]", json_codec)
                         legacy = raw.with_codec(codec)
+                    cache_key = template(args, kwargs)
                     return await legacy.remember(
-                        template(args, kwargs),
-                        lambda: load(*args, **kwargs),
-                        ttl=lifetime,
+                        cache_key, lambda: load(*args, **kwargs), ttl=lifetime
                     )
                 if backend is None:
                     return await load(*args, **kwargs)
@@ -173,8 +175,11 @@ class Cache:
             load: Callable[P, Awaitable[Mapping[K, T]]],
         ) -> Callable[P, Coroutine[object, object, dict[K, T]]]:
             public = signature(load)
-            parameters = tuple(public.parameters.values())
-            offset = receiver_offset(load, next(iter(public.parameters), None))
+            members = public.parameters.values()
+            parameters = tuple(members)
+            iterator = iter(public.parameters)
+            first = next(iterator, None)
+            offset = receiver_offset(load, first)
             if len(parameters) <= offset or parameters[offset].kind not in (
                 Parameter.POSITIONAL_ONLY,
                 Parameter.POSITIONAL_OR_KEYWORD,
@@ -198,23 +203,27 @@ class Cache:
                     return {}
                 head = positional[:offset]
                 tail = positional[offset + 1 :]
-                unique = tuple(dict.fromkeys(items))
+                by_item = dict.fromkeys(items)
+                unique = tuple(by_item)
                 backend = self._bound()
                 if backend is None:
                     loaded = await loader(*head, unique, *tail, **keywords)
                     return {item: loaded[item] for item in unique if item in loaded}
-                keys = {
-                    item: "key:" + encode_key(key(*head, item, *tail, **keywords))
-                    for item in unique
-                }
-                values = await backend.get_many(tuple(keys.values()))
+                keys: dict[K, str] = {}
+                for item in unique:
+                    raw_key = key(*head, item, *tail, **keywords)
+                    keys[item] = "key:" + encode_key(raw_key)
+                encoded_keys = keys.values()
+                selected = tuple(encoded_keys)
+                values = await backend.get_many(selected)
                 batch = Batch(keys, values)
                 if batch.missing:
                     loaded = await loader(*head, batch.missing, *tail, **keywords)
                     writes = batch.fill(loaded)
                     if writes:
                         await backend.add_many(writes, ttl=lifetime)
-                return cast("dict[K, T]", batch.result())
+                result = batch.result()
+                return cast("dict[K, T]", result)
 
             return wrapped
 

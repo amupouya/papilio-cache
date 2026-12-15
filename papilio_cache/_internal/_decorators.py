@@ -72,7 +72,9 @@ class AsyncDecorators(AsyncStore[T], Protocol[T]):
                 keys = {
                     item: key(item, *args, **kwargs) for item in dict.fromkeys(items)
                 }
-                hits = await get_many(tuple(keys.values()))
+                values = keys.values()
+                values_tuple = tuple(values)
+                hits = await get_many(values_tuple)
                 batch = Batch(keys, hits)
                 if batch.missing:
                     loaded = await load(batch.missing, *args, **kwargs)
@@ -99,7 +101,8 @@ class AsyncDecorators(AsyncStore[T], Protocol[T]):
             @wraps(function)
             async def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
                 value = await function(*args, **kwargs)
-                await store(key(*args, **kwargs), value, ttl=ttl)
+                cache_key = key(*args, **kwargs)
+                await store(cache_key, value, ttl=ttl)
                 return value
 
             return wrapped
@@ -143,7 +146,8 @@ class AsyncDecorators(AsyncStore[T], Protocol[T]):
             @wraps(function)
             async def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
                 result = await function(*args, **kwargs)
-                await delete(key(*args, **kwargs))
+                cache_key = key(*args, **kwargs)
+                await delete(cache_key)
                 return result
 
             return wrapped
@@ -164,7 +168,8 @@ class AsyncDecorators(AsyncStore[T], Protocol[T]):
             @wraps(function)
             async def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
                 result = await function(*args, **kwargs)
-                await delete_many(keys(*args, **kwargs))
+                cache_keys = keys(*args, **kwargs)
+                await delete_many(cache_keys)
                 return result
 
             return wrapped

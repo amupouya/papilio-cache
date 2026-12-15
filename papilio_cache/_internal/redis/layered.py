@@ -14,6 +14,10 @@ if TYPE_CHECKING:
     from papilio_redis import Client, ClusterClient
 
 
+class _Subscription(Protocol):
+    async def get_message(self, *, timeout: float) -> Mapping[str, object] | None: ...
+
+
 class _Publisher(Protocol):
     async def publish(self, channel: str, message: str) -> int: ...
 
@@ -30,11 +34,9 @@ async def _listen(
         try:
             async with client.pubsub() as subscription:
                 await subscription.subscribe(channel)
+                messages = cast(_Subscription, subscription)
                 while True:
-                    reply = cast(
-                        "Mapping[str, object] | None",
-                        await subscription.get_message(timeout=1),
-                    )
+                    reply = await messages.get_message(timeout=1)
                     if reply is None:
                         continue
                     if reply["type"] == "subscribe":
@@ -49,8 +51,10 @@ async def _listen(
                             if isinstance(keys, list) and all(
                                 isinstance(key, str) for key in cast(list[object], keys)
                             ):
-                                names = tuple(cast(list[str], keys))
-                                listener.apply(Invalidation(namespace, names))
+                                typed_keys = cast(list[str], keys)
+                                names = tuple(typed_keys)
+                                event = Invalidation(namespace, names)
+                                listener.apply(event)
         except (ConnectionError, TimeoutError):
             pass
         finally:
@@ -74,7 +78,9 @@ async def open_layered_cache(
     publisher = cast(_Publisher, client.native)
 
     async def publish(keys: Sequence[str]) -> None:
-        await publisher.publish(channel, dumps(list(keys), separators=(",", ":")))
+        keys_list = list(keys)
+        payload = dumps(keys_list, separators=(",", ":"))
+        await publisher.publish(channel, payload)
 
     shared = RedisCache.for_objects(client, namespace=namespace, ttl=ttl)
     backend = LayeredCache(
@@ -84,7 +90,8 @@ async def open_layered_cache(
         publish_invalidation=publish,
     )
     listener = backend.invalidator(namespace=namespace)
-    task = create_task(_listen(client, channel, namespace, listener))
+    listen = _listen(client, channel, namespace, listener)
+    task = create_task(listen)
     try:
         yield backend
     finally:

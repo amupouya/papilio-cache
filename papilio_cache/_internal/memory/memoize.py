@@ -102,11 +102,10 @@ class _AsyncWrapper(Generic[P, R]):
             return self
         call = cast(Callable[..., Coroutine[object, object, R]], self._call)
         invalidate = cast(Callable[..., bool], self.cache_invalidate)
+        callback = partial(call, instance)
+        invalidate_bound = partial(invalidate, instance)
         return _AsyncWrapper(
-            partial(call, instance),
-            partial(invalidate, instance),
-            self.cache_clear,
-            self.cache_close,
+            callback, invalidate_bound, self.cache_clear, self.cache_close
         )
 
 

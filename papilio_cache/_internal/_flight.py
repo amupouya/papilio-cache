@@ -55,7 +55,8 @@ class Flights(Generic[T]):
             if not task.cancelled():
                 task.exception()
 
-        task = create_task(perform())
+        operation = perform()
+        task = create_task(operation)
         flight.task = task
         task.add_done_callback(finish)
         return await shield(task)
@@ -97,7 +98,8 @@ class RequestFlights(Generic[T]):
             if outcome is not None:
                 return outcome[0]
 
-        flight = _OwnerFlight[T](owner, get_running_loop().create_future())
+        future = get_running_loop().create_future()
+        flight = _OwnerFlight[T](owner, future)
         self._running[key] = flight
         try:
             value = await load()
