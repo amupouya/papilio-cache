@@ -6,7 +6,7 @@
   <h1>Papilio Cache</h1>
   <p>Typed in-memory, Redis, and layered caching for modular Python applications.</p>
   <p>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="Repository version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-087F93"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="Repository version 0.1.2" src="https://img.shields.io/badge/version-0.1.2-087F93"></a>
     <a href="https://pypi.org/project/papilio-cache/"><img alt="Published version on PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
     <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="CI status on main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
     <a href="https://t.me/papilio_framework"><img alt="Papilio Telegram channel" src="https://img.shields.io/badge/Telegram-Papilio-26A5E4?logo=telegram&amp;logoColor=white"></a>
@@ -34,6 +34,7 @@ The base package does not depend on Redis or a web framework.
 | Share entries across workers | [Redis and Redis Cluster](https://github.com/amupouya/papilio-cache/blob/main/docs/redis-cache.md) |
 | Use a fast local tier over shared storage | [Layered cache](https://github.com/amupouya/papilio-cache/blob/main/docs/layered-cache.md) |
 | Cache results inside feature modules | [Cache decorators with Papilio Redis](https://github.com/amupouya/papilio-cache/blob/main/docs/papilio-redis.md) |
+| Cache selected rows and invalidate changed keys | [Result selectors and batch reads](https://github.com/amupouya/papilio-cache/blob/main/docs/cache.md#select-values-and-invalidate-keys) |
 
 ## Quickstart
 

@@ -6,7 +6,7 @@
   <h1>Papilio Cache</h1>
   <p>کش تایپ‌دار درون‌حافظه‌ای، Redis و چندلایه برای برنامه‌های ماژولار پایتون</p>
   <p>
-    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="نسخهٔ مخزن 0.1.0" src="https://img.shields.io/badge/version-0.1.0-087F93"></a>
+    <a href="https://github.com/amupouya/papilio-cache/blob/main/CHANGELOG.md"><img alt="نسخهٔ مخزن 0.1.2" src="https://img.shields.io/badge/version-0.1.2-087F93"></a>
     <a href="https://pypi.org/project/papilio-cache/"><img alt="نسخهٔ منتشرشده در PyPI" src="https://img.shields.io/pypi/v/papilio-cache?color=087F93"></a>
     <a href="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml"><img alt="وضعیت CI روی main" src="https://github.com/amupouya/papilio-cache/actions/workflows/ci.yml/badge.svg?branch=main&amp;event=push"></a>
     <a href="https://t.me/papilio_framework"><img alt="کانال تلگرام Papilio" src="https://img.shields.io/badge/Telegram-Papilio-26A5E4?logo=telegram&amp;logoColor=white"></a>
@@ -34,6 +34,7 @@
 | کش مشترک میان workerها | [Redis و Redis Cluster](https://github.com/amupouya/papilio-cache/blob/main/docs/redis-cache.md) |
 | لایهٔ محلی روی کش مشترک | [کش چندلایه](https://github.com/amupouya/papilio-cache/blob/main/docs/layered-cache.md) |
 | کش نتیجه در ماژول‌های مستقل | [دکوراتور کش با Papilio Redis](https://github.com/amupouya/papilio-cache/blob/main/docs/papilio-redis.md) |
+| کش ردیف‌های انتخابی و حذف کلیدهای تغییریافته | [انتخاب خروجی و خواندن گروهی](https://github.com/amupouya/papilio-cache/blob/main/docs/cache.md#select-values-and-invalidate-keys) |
 
 ## شروع سریع
 
