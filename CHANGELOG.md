@@ -1,17 +1,12 @@
 # Changelog
 
-## Unreleased
-
-- Make `key` and `value` optional and independent on `cache.cache_many`.
-  Loaders can return a mapping directly or supply a conversion such as
-  `value=lambda page: {row.id: row for row in page.rows}`.
-- Remove `item_key` and `build`. Use `value` for selection and construct any
-  application-specific result from the returned dictionary and original IDs.
-
 ## 0.1.2
 
-- Select the part of a result to store with `cache.cached` and `cache.cache_many`.
-  Index rows with `item_key` and optionally rebuild the public result with `build`.
+- Select a single value with `cache.cached(value=...)`.
+- Use `cache.cache_many()` with a mapping or convert a result with
+  `value=lambda page: {row.id: row for row in page.rows}`. Pass `key` to
+  share entries across functions. The result is a dictionary of found IDs
+  in first-requested order.
 - Invalidate one or many explicit keys from arguments or a successful return
   value with `cache.invalidate` and `cache.invalidate_many`.
 - Use native bulk deletion on bound memory, Redis and layered backends.
