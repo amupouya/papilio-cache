@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- Select the part of a result to store with `cache.cached` and `cache.cache_many`.
+  Index rows with `item_key` and optionally rebuild the public result with `build`.
+- Invalidate one or many explicit keys from arguments or a successful return
+  value with `cache.invalidate` and `cache.invalidate_many`.
+- Use native bulk deletion on bound memory, Redis and layered backends.
+
 ## 0.1.1
 
 - Bind one backend per application execution and use async module decorators with
