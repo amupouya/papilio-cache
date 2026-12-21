@@ -128,48 +128,54 @@ class Page:
     missing: list[int]
 
 
-def rows(page: Page) -> list[Item]:
-    return page.rows
-
-
-def build_page(ids: Sequence[int], found: dict[int, Item]) -> Page:
-    return Page(
-        [found[i] for i in ids if i in found], [i for i in ids if i not in found]
-    )
-
-
-def test_batch_build_uses_original_ids_on_partial_and_full_hits() -> None:
+def test_value_converts_only_loaded_rows_to_an_ordered_dict() -> None:
     cache = Cache()
     backend = AsyncMemoryCache[object](max_entries=8)
     loads: list[list[int]] = []
 
-    def key(i: int) -> tuple[str, int]:
-        return "item", i
-
-    @cache.cache_many(
-        key=key,
-        value=rows,
-        item_key=lambda row: row.id,
-        build=build_page,
-    )
+    @cache.cache_many(value=lambda page: {row.id: row for row in page.rows})
     async def read(ids: Sequence[int]) -> Page:
         loads.append(list(ids))
-        return Page([Item(i, 1) for i in ids if i != 3], [])
+        return Page([Item(i, 1) for i in reversed(ids) if i != 3], [])
 
     async def use_cache() -> None:
         with cache.bind(backend):
-            assert await read([]) == Page([], [])
-            assert assert_type(await read([1]), Page) == Page([Item(1, 1)], [])
-            assert await read(ids=[2, 1, 3, 2]) == Page(
-                [Item(2, 1), Item(1, 1), Item(2, 1)], [3]
-            )
-            assert await read([1, 2]) == Page([Item(1, 1), Item(2, 1)], [])
-            assert await read([3]) == Page([], [3])
+            assert await read([]) == {}
+            assert await read([1]) == {1: Item(1, 1)}
+            result = await read(ids=[2, 1, 3, 2])
+            assert list(result) == [2, 1]
+            assert await read([1, 2]) == {1: Item(1, 1), 2: Item(2, 1)}
+            assert await read([3]) == {}
         with cache.bind(None):
-            assert await read([1, 1]) == Page([Item(1, 1)] * 2, [])
+            assert await read([1, 1]) == {1: Item(1, 1)}
 
     run(use_cache())
     assert loads == [[1], [2, 3], [3], [1]]
+
+
+def test_default_batch_keys_include_the_loader_and_other_arguments() -> None:
+    cache = Cache()
+    backend = AsyncMemoryCache[object](max_entries=8)
+    loads: list[tuple[int, ...]] = []
+
+    @cache.cache_many()
+    async def read(ids: Sequence[int], revision: int = 0) -> dict[int, int]:
+        loads.append(tuple(ids))
+        return {i: revision for i in ids}
+
+    @cache.cache_many()
+    async def other(ids: Sequence[int], revision: int = 0) -> dict[int, int]:
+        return {i: revision + 10 for i in ids}
+
+    async def use_cache() -> None:
+        with cache.bind(backend):
+            assert await read([1, 2]) == {1: 0, 2: 0}
+            assert await read(ids=[2, 3], revision=0) == {2: 0, 3: 0}
+            assert await read([1], 1) == {1: 1}
+            assert await other([1]) == {1: 10}
+
+    run(use_cache())
+    assert loads == [(1, 2), (3,), (1,)]
 
 
 def test_selected_values_share_keys_and_keep_falsy_hits() -> None:
@@ -258,7 +264,7 @@ def test_invalidation_requires_exactly_one_key_source() -> None:
         cache.invalidate_many(keys=lambda: [], from_result=lambda result: [])
 
 
-def test_rows_without_an_envelope_and_failed_invalidation() -> None:
+def test_failed_invalidation_keeps_cached_rows() -> None:
     cache = Cache()
     backend = AsyncMemoryCache[object](max_entries=4)
     loads: list[int] = []
@@ -266,10 +272,10 @@ def test_rows_without_an_envelope_and_failed_invalidation() -> None:
     def key(i: int) -> int:
         return i
 
-    def item_id(row: Item) -> int:
-        return row.id
+    def by_id(rows: list[Item]) -> dict[int, Item]:
+        return {row.id: row for row in rows}
 
-    @cache.cache_many(key=key, item_key=item_id)
+    @cache.cache_many(key=key, value=by_id)
     async def read(ids: Sequence[int]) -> list[Item]:
         loads.extend(ids)
         return [Item(i, 0) for i in ids]

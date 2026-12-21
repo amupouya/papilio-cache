@@ -76,17 +76,10 @@ class Item:
 @dataclass
 class Page:
     rows: list[Item]
-    missing: list[int]
 
 
 def key(i: int) -> str:
     return f"item:{i}"
-
-
-def build(ids: Sequence[int], found: dict[int, Item]) -> Page:
-    rows = [found[i] for i in ids if i in found]
-    missing = [i for i in ids if i not in found]
-    return Page(rows, missing)
 
 
 @cache.cached(key=key)
@@ -94,12 +87,10 @@ async def read(i: int) -> Item:
     return Item(i)
 
 
-@cache.cache_many(
-    key=key, value=lambda page: page.rows, item_key=lambda row: row.id, build=build
-)
+@cache.cache_many(key=key, value=lambda page: {row.id: row for row in page.rows})
 async def read_many(ids: Sequence[int]) -> Page:
     print("Loading", list(ids))
-    return Page([Item(i) for i in ids if i != 3], [])
+    return Page([Item(i) for i in ids if i != 3])
 
 
 @cache.invalidate_many(from_result=lambda rows: [key(row.id) for row in rows])
@@ -111,8 +102,10 @@ async def main() -> None:
     backend = AsyncMemoryCache[object](max_entries=16)
     with cache.bind(backend):
         await read(1)
-        page = await read_many([2, 1, 2, 3])  # Loading [2, 3]
-        assert page == Page([Item(2), Item(1), Item(2)], [3])
+        ids = [2, 1, 2, 3]
+        found = await read_many(ids)  # Loading [2, 3]
+        assert found == {2: Item(2), 1: Item(1)}
+        assert [index for index, i in enumerate(ids) if i not in found] == [3]
         await save()
         await read_many([1, 2])  # Loading [2]
 
@@ -120,15 +113,15 @@ async def main() -> None:
 run(main())
 ```
 
-- `value` selects what to cache on a miss. A single read with
-  `@cache.cached(key=key, value=lambda result: result.item)` returns the item
-  on both hits and misses. Pass `build=Envelope` to wrap it again.
-- For a batch, select a mapping or supply `item_key` to index an iterable of
-  rows by ID. The default result is a dictionary of found IDs. A batch
-  `build` receives the original IDs and this dictionary, including on full
-  hits, empty input and disabled caching. Only selected values are stored.
-  Rebuild metadata that can be derived from these inputs. Unique per-call
-  diagnostics from the loader are unavailable on hits.
+- Use `@cache.cache_many()` when the loader already returns a mapping.
+  The default key includes the function, each ID and the other arguments.
+  Supply `key` to share entries across functions or invalidate them explicitly.
+- Use `value` to convert a loader result to a mapping of IDs to values.
+  A batch always returns a dictionary of found IDs in first-requested order.
+  Keep the original IDs to recover repetitions and missing positions.
+  Full hits and empty requests skip both the loader and the conversion.
+- For a single read, `@cache.cached(key=key, value=lambda result: result.item)`
+  returns the selected item on both hits and misses.
 - For arguments, use `@cache.invalidate(key=key)` or
   `@cache.invalidate_many(keys=lambda ids: [key(i) for i in ids])`.
   For returned values, pass `from_result` alone, for example

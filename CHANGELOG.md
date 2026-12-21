@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Make `key` and `value` optional and independent on `cache.cache_many`.
+  Loaders can return a mapping directly or supply a conversion such as
+  `value=lambda page: {row.id: row for row in page.rows}`.
+- Remove `item_key` and `build`. Use `value` for selection and construct any
+  application-specific result from the returned dictionary and original IDs.
+
 ## 0.1.2
 
 - Select the part of a result to store with `cache.cached` and `cache.cache_many`.

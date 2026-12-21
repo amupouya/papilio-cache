@@ -21,7 +21,7 @@ from typing import (
     overload,
 )
 
-from ._batch import Batch, batch_loader, batch_signature
+from ._batch import Batch, batch_signature
 from ._decorators import DEFAULT
 from ._key import KeyValue, automatic_key, encode_key, explicit_key
 from ._missing import MISSING, Missing
@@ -37,14 +37,12 @@ if TYPE_CHECKING:
 P = ParamSpec("P")
 T = TypeVar("T")
 K = TypeVar("K")
-R = TypeVar("R")
-Source = TypeVar("Source", contravariant=True)
 Result = TypeVar("Result", covariant=True)
 
 
-class _Transform(Protocol[Source, Result]):
+class _Selected(Protocol[Result]):
     def __call__(
-        self, function: Callable[P, Awaitable[Source]], /
+        self, function: Callable[P, Awaitable[Any]], /
     ) -> Callable[P, Coroutine[object, object, Result]]: ...
 
 
@@ -114,23 +112,11 @@ class Cache:
         self,
         /,
         *,
-        value: Callable[[R], T],
+        value: Callable[[Any], T],
         key: str | Callable[..., KeyValue] | None = None,
         ttl: int | None = None,
         model: type[object] | None = None,
-    ) -> _Transform[R, T]: ...
-
-    @overload
-    def cached(
-        self,
-        /,
-        *,
-        value: Callable[[R], T],
-        build: Callable[[T], R],
-        key: str | Callable[..., KeyValue] | None = None,
-        ttl: int | None = None,
-        model: type[object] | None = None,
-    ) -> _Transform[R, R]: ...
+    ) -> _Selected[T]: ...
 
     def cached(
         self,
@@ -141,17 +127,10 @@ class Cache:
         ttl: int | None = None,
         model: type[object] | None = None,
         value: Callable[[Any], Any] | None = None,
-        build: Callable[[Any], Any] | None = None,
-    ) -> (
-        Callable[..., Coroutine[object, object, object]]
-        | _Decorator
-        | _Transform[Any, Any]
-    ):
+    ) -> Callable[..., Coroutine[object, object, object]] | _Decorator | _Selected[Any]:
         """Cache an async result by its arguments or a caller-supplied key."""
         if ttl is not None and ttl <= 0:
             raise ValueError("Cache TTL must be positive.")
-        if build is not None and value is None:
-            raise TypeError("Pass value when using build.")
         lifetime = DEFAULT if ttl is None else timedelta(seconds=ttl)
 
         def decorate(
@@ -193,7 +172,7 @@ class Cache:
                         else "key:" + encode_key(raw_key)
                     )
                     result = await backend.remember(name, fetch, ttl=lifetime)
-                return cast(T, result if build is None else build(result))
+                return cast(T, result)
 
             return wrapped
 
@@ -201,72 +180,39 @@ class Cache:
 
     @overload
     def cache_many(
-        self, *, key: Callable[..., KeyValue], ttl: int | None = None
+        self, *, key: Callable[..., KeyValue] | None = None, ttl: int | None = None
     ) -> _BatchDecorator: ...
 
     @overload
     def cache_many(
         self,
         *,
-        key: Callable[..., KeyValue],
+        key: Callable[..., KeyValue] | None = None,
         ttl: int | None = None,
-        value: Callable[[R], Mapping[K, T]],
-        build: None = None,
-    ) -> _Transform[R, dict[K, T]]: ...
-
-    @overload
-    def cache_many(
-        self,
-        *,
-        key: Callable[..., KeyValue],
-        ttl: int | None = None,
-        value: Callable[[R], Iterable[T]],
-        item_key: Callable[[T], K],
-        build: None = None,
-    ) -> _Transform[R, dict[K, T]]: ...
-
-    @overload
-    def cache_many(
-        self,
-        *,
-        key: Callable[..., KeyValue],
-        ttl: int | None = None,
-        item_key: Callable[[T], K],
-    ) -> _Transform[Iterable[T], dict[K, T]]: ...
-
-    @overload
-    def cache_many(
-        self,
-        *,
-        key: Callable[..., KeyValue],
-        ttl: int | None = None,
-        value: Callable[[R], Mapping[K, T] | Iterable[T]],
-        item_key: Callable[[T], K] | None = None,
-        build: Callable[[Sequence[K], dict[K, T]], R],
-    ) -> _Transform[R, R]: ...
+        value: Callable[[Any], Mapping[K, T]],
+    ) -> _Selected[dict[K, T]]: ...
 
     def cache_many(
         self,
         *,
-        key: Callable[..., KeyValue],
+        key: Callable[..., KeyValue] | None = None,
         ttl: int | None = None,
-        value: Callable[[Any], Any] | None = None,
-        item_key: Callable[[Any], Any] | None = None,
-        build: Callable[..., Any] | None = None,
-    ) -> _BatchDecorator | _Transform[Any, Any]:
-        """Read a batch by explicit item keys and load the unique misses together."""
+        value: Callable[[Any], Mapping[Any, Any]] | None = None,
+    ) -> _BatchDecorator | _Selected[dict[Any, Any]]:
+        """Load unique misses once and return the found values by identifier."""
         if ttl is not None and ttl <= 0:
             raise ValueError("Cache TTL must be positive.")
         lifetime = DEFAULT if ttl is None else timedelta(seconds=ttl)
 
         def decorate(
             load: Callable[P, Awaitable[Any]],
-        ) -> Callable[P, Coroutine[object, object, Any]]:
+        ) -> Callable[P, Coroutine[object, object, dict[Any, Any]]]:
             public, offset = batch_signature(load)
-            fetch = batch_loader(load, value, item_key)
+            selector = automatic_key(load) if key is None else explicit_key(key, load)
+            loader: Callable[..., Awaitable[Any]] = load
 
             @wraps(load)
-            async def wrapped(*args: P.args, **kwargs: P.kwargs) -> Any:
+            async def wrapped(*args: P.args, **kwargs: P.kwargs) -> dict[Any, Any]:
                 positional: tuple[object, ...] = args
                 keywords: Mapping[str, object] = kwargs
                 if len(positional) <= offset:
@@ -276,31 +222,36 @@ class Cache:
                     keywords = cast(Mapping[str, object], bound.kwargs)
                 items = cast(Sequence[Any], positional[offset])
                 if not items:
-                    return {} if build is None else build(items, {})
+                    return {}
                 head = positional[:offset]
                 tail = positional[offset + 1 :]
-                by_item = dict.fromkeys(items)
-                unique = tuple(by_item)
+                unique = dict.fromkeys(items)
                 backend = self._bound()
                 if backend is None:
-                    loaded = await fetch(*head, unique, *tail, **keywords)
-                    result = {item: loaded[item] for item in unique if item in loaded}
-                else:
-                    keys: dict[Any, str] = {}
-                    for item in unique:
-                        raw_key = key(*head, item, *tail, **keywords)
-                        keys[item] = "key:" + encode_key(raw_key)
-                    encoded_keys = keys.values()
-                    selected = tuple(encoded_keys)
-                    values = await backend.get_many(selected)
-                    batch = Batch(keys, values)
-                    if batch.missing:
-                        loaded = await fetch(*head, batch.missing, *tail, **keywords)
-                        writes = batch.fill(loaded)
-                        if writes:
-                            await backend.add_many(writes, ttl=lifetime)
-                    result = batch.result()
-                return result if build is None else build(items, result)
+                    ids = tuple(unique)
+                    result = await loader(*head, ids, *tail, **keywords)
+                    loaded = result if value is None else value(result)
+                    return {item: loaded[item] for item in unique if item in loaded}
+
+                keys: dict[Any, str] = {}
+                for item in unique:
+                    raw_key = selector((*head, item, *tail), keywords)
+                    keys[item] = (
+                        cast(str, raw_key)
+                        if key is None
+                        else "key:" + encode_key(raw_key)
+                    )
+                encoded_keys = keys.values()
+                selected = tuple(encoded_keys)
+                values = await backend.get_many(selected)
+                batch = Batch(keys, values)
+                if batch.missing:
+                    result = await loader(*head, batch.missing, *tail, **keywords)
+                    loaded = result if value is None else value(result)
+                    writes = batch.fill(loaded)
+                    if writes:
+                        await backend.add_many(writes, ttl=lifetime)
+                return batch.result()
 
             return wrapped
 
