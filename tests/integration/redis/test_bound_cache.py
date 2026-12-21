@@ -155,3 +155,53 @@ def test_redis_outage_bypasses_reads_and_reports_failed_invalidation(
                     await cache.delete("item")
 
     run(use_cache())
+
+
+def test_selected_rows_and_result_invalidation_across_redis_clients(
+    redis_client: Callable[[], Client[bytes]],
+) -> None:
+    cache = Cache()
+    namespace = uuid4().hex
+    loads: list[list[int]] = []
+
+    def key(i: int) -> tuple[str, int]:
+        return "item", i
+
+    def select(record: Record) -> int:
+        return record.value
+
+    def build(value: int) -> Record:
+        return Record(value, Plain(value))
+
+    @cache.cached(key=key, value=select, build=build)
+    async def read(i: int) -> Record:
+        loads.append([i])
+        return build(i)
+
+    @cache.cache_many(key=key)
+    async def read_many(ids: Sequence[int]) -> dict[int, int]:
+        loads.append(list(ids))
+        return {i: i for i in ids}
+
+    def changed(rows: list[Record]) -> list[tuple[str, int]]:
+        return [key(row.value) for row in rows]
+
+    @cache.invalidate_many(from_result=changed)
+    async def update() -> list[Record]:
+        return [build(1), build(3), build(3)]
+
+    async def use_cache() -> None:
+        async with redis_client() as first, redis_client() as second:
+            left = RedisCache.for_objects(first, namespace=namespace)
+            right = RedisCache.for_objects(second, namespace=namespace)
+            with cache.bind(left):
+                assert (await read(1)).value == 1
+            with cache.bind(right):
+                assert await read_many([1, 2, 3]) == {1: 1, 2: 2, 3: 3}
+                assert (await read(2)).child.value == 2
+                assert len(await update()) == 3
+            with cache.bind(left):
+                assert await read_many([1, 2, 3]) == {1: 1, 2: 2, 3: 3}
+
+    run(use_cache())
+    assert loads == [[1], [2, 3], [1, 3]]

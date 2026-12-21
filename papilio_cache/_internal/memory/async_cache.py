@@ -28,3 +28,6 @@ class AsyncMemoryCache(Generic[T]):
 
     async def delete(self, key: str) -> bool:
         return self._store.delete(key)
+
+    async def delete_many(self, keys: Sequence[str]) -> int:
+        return self._store.delete_many(keys)

@@ -140,3 +140,16 @@ def key_for(template: str, function: Callable[..., object]) -> Key:
         )
 
     return render
+
+
+def explicit_key(
+    key: str | Callable[..., KeyValue], function: Callable[..., object]
+) -> Callable[[tuple[object, ...], Mapping[str, object]], KeyValue]:
+    """Resolve a template or argument selector once at decoration time."""
+    if isinstance(key, str):
+        return key_for(key, function)
+
+    def custom(args: tuple[object, ...], kwargs: Mapping[str, object]) -> KeyValue:
+        return key(*args, **kwargs)
+
+    return custom
